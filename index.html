@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#080d17">
+  <title>QUBIX | 3D territory strategy game</title>
+  <meta name="description" content="Claim space in a living 3D grid. Play QUBIX solo or take turns with 2–4 human players. No bots.">
+  <meta property="og:title" content="QUBIX | 3D territory strategy game">
+  <meta property="og:description" content="Draw and seal cubes, survive roaming hazards, and claim a world in three dimensions. Solo or 2–4 human players, with no bots.">
+  <meta property="og:image" content="https://playbutterflyfx.com/qix3d/qix3d_concept.png">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <main class="game-shell">
+    <div class="arena" id="arena" aria-label="Interactive 3D Qubix game board">
+      <canvas id="scene"></canvas>
+    </div>
+
+    <header class="topbar">
+      <a class="brand" href="../" aria-label="Return to ButterflyFx Games"><span class="brand-cube">Q</span><span>QUBIX</span></a>
+      <div class="round-readout"><span id="round-label">READY</span><b id="turn-clock">00:30</b></div>
+      <button class="icon-button" id="help-button" type="button" aria-label="Show rules">?</button>
+    </header>
+
+    <section class="scoreboard" id="scoreboard" aria-label="Player scores"></section>
+
+    <div class="game-message" id="game-message" aria-live="polite">Start at an outer grid corner or an open committed-cube corner.</div>
+
+    <section class="toolbar" aria-label="Game controls">
+      <div class="draw-instruction">
+        <span class="control-label">DRAW A CUBE OR RECTANGLE · MINIMUM 1 GRID CELL PER SIDE</span>
+        <span>Start at a glowing valid corner, drag each side to size, then release to claim.</span>
+      </div>
+      <div class="action-controls">
+        <button class="secondary-button" id="pass-button" type="button">Pass turn <kbd>P</kbd></button>
+      </div>
+    </section>
+
+    <aside class="help-panel" id="help-panel" hidden>
+      <button class="close-help" id="close-help" type="button" aria-label="Close rules">×</button>
+      <h2>How Qubix plays</h2>
+      <p>Play solo or with 2–4 human players taking turns on the same device. There are no bots. The arena grows with the multiplayer group. Start at a highlighted corner on the outer grid or at an open corner of a committed cube. Hold left click or touch, drag to size a cube or rectangle, then release to commit it. The in-progress box is a wireframe in the active player's color. Cubes may touch face to face, but cannot overlap.</p>
+      <p>Committed cubes become glassy, translucent barriers in their owner's color. Qubix drift and pulse; each has a distinct buzz that grows tenser as it closes on a live draft. Some wander while others home in. If any Qubix tentacle or body touches a draft, the draft fails and its player loses a life. If any part touches a committed cube, its owner loses a life. A visible shockwave crosses the glass cube, then pops it and reopens its territory. Qubix cannot pass through intact cubes.</p>
+      <p>Each successful cube scores one point plus its share of the arena territory. The scoreboard shows points and territory percentage. In multiplayer, the highest score wins even if eliminated earlier. Solo continues until all three lives are gone. Passing or the 30-second clock cancels an unfinished attempt without a life loss.</p>
+      <p class="key-help">Draw: hold and drag from a glowing corner, then release · Cancel: Esc · Pass: P · Orbit: drag away from a corner · Zoom: wheel</p>
+    </aside>
+
+    <section class="overlay" id="welcome" aria-modal="true" role="dialog" aria-labelledby="welcome-title">
+      <div class="welcome-card">
+        <div class="welcome-art"><img src="./qix3d_concept.png" alt="QUBIX promo art: a glowing 3D territory grid, colorful captured boxes and roaming hazards"></div>
+        <div class="welcome-copy">
+          <p class="eyebrow">Mission lobby · 1–4 human players</p>
+          <h1 id="welcome-title">QUBIX <span class="lobby-word">LOBBY</span></h1>
+          <p class="welcome-description">Claim space inside a living 3D grid. Draw a box from a glowing corner, seal it as glass, and stay ahead of the roaming Qubix that can break into your territory.</p>
+          <div class="mode-picker" role="group" aria-label="Choose a play mode">
+            <button class="mode-card is-selected" type="button" data-game-mode="solo" aria-pressed="true">
+              <strong>Solo run</strong>
+              <small>1 human · build your high score</small>
+            </button>
+            <button class="mode-card" type="button" data-game-mode="multiplayer" aria-pressed="false">
+              <strong>Local multiplayer</strong>
+              <small>2–4 humans · take turns on one device</small>
+            </button>
+          </div>
+          <div class="setup-row" id="player-count-row" hidden>
+            <label for="player-count">Human players</label>
+            <select id="player-count">
+              <option value="2" selected>2 players</option>
+              <option value="3">3 players</option>
+              <option value="4">4 players</option>
+            </select>
+            <span class="arena-size-readout" id="arena-size">Arena: 7×7×7</span>
+          </div>
+          <div class="setup-row round-setting" id="round-setting" hidden>
+            <label for="round-count">Match length</label>
+            <select id="round-count">
+              <option value="3">Quick · 3 rounds</option>
+              <option value="5" selected>Standard · 5 rounds</option>
+              <option value="10">Long · 10 rounds</option>
+              <option value="0">Survival</option>
+            </select>
+          </div>
+          <p class="roster-label" id="roster-label">Your callsign</p>
+          <div class="name-fields" id="name-fields"></div>
+          <p class="setup-rules" id="setup-rules">Solo survival · 3 lives · 30 seconds per turn · score by claiming boxes and territory</p>
+          <button class="primary-button start-button" id="start-button" type="button">Start solo run</button>
+          <a class="lobby-home-link" href="../">Back to all games</a>
+        </div>
+      </div>
+    </section>
+
+    <section class="overlay result-overlay" id="result-overlay" aria-modal="true" role="dialog" aria-labelledby="result-title" hidden>
+      <div class="result-card">
+        <p class="eyebrow" id="result-eyebrow">MATCH COMPLETE</p>
+        <h2 id="result-title">Qubix</h2>
+        <p id="result-description"></p>
+        <div class="final-scores" id="final-scores"></div>
+        <button class="primary-button" id="again-button" type="button">Play again</button>
+      </div>
+    </section>
+  </main>
+  <script type="module" src="./game.js"></script>
+</body>
+</html>
