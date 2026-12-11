@@ -1,7 +1,6 @@
 import * as THREE from "./vendor/three.module.js";
 
 let GRID = 7;
-const MIN_BOX_AXIS = 1;
 const TURN_SECONDS = 30;
 const QIX_TENTACLE_COUNT = 7;
 const QIX_TENTACLE_SEGMENTS = 6;
@@ -49,6 +48,7 @@ let scene;
 let camera;
 let cellMesh;
 let captureEdges;
+let captureSheet;
 let anchorMarker;
 let gridCornerPoints;
 let solidVolumeGroup;
@@ -59,6 +59,7 @@ let pointer = new THREE.Vector2();
 let cellCoords = [];
 let owners = new Int8Array(GRID * GRID * GRID).fill(-1);
 let qix = [];
+let sparx = [];
 let solidVolumes = [];
 let shockwaves = [];
 let players = [];
@@ -68,8 +69,6 @@ let gameMode = "solo";
 let roundNumber = 1;
 let roundLimit = 5;
 let actedThisRound = new Set();
-let boxSize = { x: MIN_BOX_AXIS, y: MIN_BOX_AXIS, z: MIN_BOX_AXIS };
-let anchor = { x: 0, y: 0, z: 0 };
 let capture = null;
 let turnRemaining = TURN_SECONDS;
 let gameStarted = false;
@@ -111,7 +110,7 @@ function showMessage(message, isAlert) {
   if (!isAlert && gameStarted) {
     messageTimer = setTimeout(function () {
       if (gameStarted && !gameFinished && !capture) {
-        gameMessage.textContent = "Start at an outer grid corner or an open committed-cube corner.";
+        gameMessage.textContent = "Start at a highlighted boundary corner and draw a Stix sheet across the open 3D field.";
       }
     }, 3600);
   }
@@ -151,6 +150,7 @@ function setupRenderer() {
   createGridCorners();
   createSelection();
   createQix();
+  createSparx();
   addStars();
   raycaster = new THREE.Raycaster();
   window.addEventListener("resize", resizeRenderer);
@@ -328,6 +328,7 @@ function configureArenaForPlayers(count) {
   createStage();
   createBoard();
   createGridCorners();
+  createSparx();
   updateCameraPosition();
   updateSelection();
 }
@@ -343,6 +344,19 @@ function refreshCellColors() {
 }
 
 function createSelection() {
+  captureSheet = new THREE.Mesh(
+    new THREE.BoxGeometry(1, 1, 1),
+    new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.24,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      toneMapped: false
+    })
+  );
+  captureSheet.renderOrder = 7;
+  captureSheet.visible = false;
   captureEdges = new THREE.LineSegments(
     new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1)),
     new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 1, depthTest: false })
@@ -362,16 +376,8 @@ function createSelection() {
   captureEdges.renderOrder = 8;
   anchorMarker.visible = false;
   captureEdges.visible = false;
-  scene.add(anchorMarker, captureEdges);
+  scene.add(anchorMarker, captureSheet, captureEdges);
   updateSelection();
-}
-
-function selectedWorldCenter() {
-  return new THREE.Vector3(
-    anchor.x + boxSize.x / 2 - GRID / 2,
-    anchor.y + boxSize.y / 2 - GRID / 2,
-    anchor.z + boxSize.z / 2 - GRID / 2
-  );
 }
 
 function updateSelection() {
@@ -383,6 +389,7 @@ function updateSelection() {
   if (capture) {
     const color = PLAYER_COLORS[currentPlayerIndex].number;
     captureEdges.material.color.setHex(color);
+    captureSheet.material.color.setHex(color);
     syncCaptureGeometry();
   }
 }
@@ -627,7 +634,7 @@ function createQix() {
     { color: 0xa5ed65, behavior: "roamer", position: new THREE.Vector3(2.3, 2.15, -2.6), velocity: new THREE.Vector3(-0.5, -0.58, 0.62) },
     { color: 0xff9b48, behavior: "attacker", position: new THREE.Vector3(0.15, 2.9, 0.1), velocity: new THREE.Vector3(0.35, -0.78, 0.31) },
     { color: 0x55d2fa, behavior: "roamer", position: new THREE.Vector3(-0.35, -2.85, -0.2), velocity: new THREE.Vector3(-0.32, 0.82, -0.34) }
-  ];
+  ].slice(0, 2);
   const spawnScale = GRID / 7 * 0.58;
   definitions.forEach(function (definition) { definition.position.multiplyScalar(spawnScale); });
   const nebulaTexture = createNebulaTexture();
@@ -693,8 +700,8 @@ function createQix() {
       color: definition.color,
       audioSpec: QIX_AUDIO_SPECS[i],
       tension: 0,
-      collisionRadius: 1.1,
-      barrierRadius: 1.8,
+      collisionRadius: 0.28,
+      barrierRadius: 1.2,
       tentacles: tentacles,
       touchingVolumeIds: new Set(),
       spriteLayers: spriteLayers,
@@ -703,6 +710,60 @@ function createQix() {
       spark: spark,
       phase: i * 1.13
     };
+  });
+}
+
+function createSparx() {
+  sparx.forEach(function (enemy) {
+    scene.remove(enemy.mesh);
+    enemy.mesh.traverse(function (object) {
+      if (object.geometry) object.geometry.dispose();
+      if (object.material) object.material.dispose();
+    });
+  });
+  const half = GRID / 2;
+  sparx = [0, GRID].map(function (face, index) {
+    const color = index === 0 ? 0xffa24b : 0xff5a65;
+    const mesh = new THREE.Group();
+    const core = new THREE.Mesh(
+      new THREE.IcosahedronGeometry(0.105, 1),
+      new THREE.MeshBasicMaterial({ color: color, toneMapped: false })
+    );
+    const ring = new THREE.Mesh(
+      new THREE.TorusGeometry(0.16, 0.025, 7, 18),
+      new THREE.MeshBasicMaterial({ color: 0xffd68b, toneMapped: false, transparent: true, opacity: 0.8 })
+    );
+    mesh.add(core, ring);
+    mesh.userData.ring = ring;
+    mesh.renderOrder = 12;
+    scene.add(mesh);
+    const z = face - half;
+    const route = [
+      new THREE.Vector3(-half, -half, z),
+      new THREE.Vector3(half, -half, z),
+      new THREE.Vector3(half, half, z),
+      new THREE.Vector3(-half, half, z)
+    ];
+    return { mesh: mesh, route: route, phase: index * half * 1.6, speed: 1.35 + index * 0.12 };
+  });
+}
+
+function updateSparx(time) {
+  sparx.forEach(function (enemy) {
+    const route = enemy.route;
+    const loopLength = GRID * route.length;
+    const travel = ((time * enemy.speed + enemy.phase) % loopLength + loopLength) % loopLength;
+    const segment = Math.floor(travel / GRID);
+    const progress = (travel - segment * GRID) / GRID;
+    enemy.mesh.position.copy(route[segment]).lerp(route[(segment + 1) % route.length], progress);
+    enemy.mesh.rotation.z = time * 2.4;
+    enemy.mesh.userData.ring.rotation.x = Math.sin(time * 3 + enemy.phase) * 0.48;
+    enemy.mesh.userData.ring.rotation.y = time * 1.8;
+    const markerCorner = capture ? capture.startCorner : pointerDown && pointerDown.mode === "draw" ? pointerDown.startCorner : null;
+    if (gameStarted && markerCorner && pointerDown && pointerDown.mode === "draw" && !pointerDown.failed) {
+      const marker = worldCorner(markerCorner);
+      if (enemy.mesh.position.distanceTo(marker) <= 0.34) takeQixHit("sparx");
+    }
   });
 }
 
@@ -752,9 +813,11 @@ function updateQix(delta, time) {
     }
     if (hazard.velocity.lengthSq() < 0.0001) hazard.velocity.copy(hazard.wanderDirection);
     hazard.velocity.normalize().multiplyScalar(movementSpeed);
+    const previousPosition = position.clone();
     position.addScaledVector(hazard.velocity, delta);
+    reflectFromClaimedCells(previousPosition, hazard);
     ["x", "y", "z"].forEach(function (axis) {
-      const limit = GRID / 2 - hazard.barrierRadius - 0.02;
+      const limit = GRID / 2 - 0.08;
       if (position[axis] > limit) {
         position[axis] = limit;
         hazard.velocity[axis] = -Math.abs(hazard.velocity[axis]);
@@ -941,75 +1004,176 @@ function qixInside(bounds) {
   return qix.some(function (hazard) { return hazardTouchesBounds(hazard, bounds); });
 }
 
-function countUnclaimedCells(boxAnchor, dimensions) {
-  let count = 0;
-  for (let z = boxAnchor.z; z < boxAnchor.z + dimensions.z; z += 1) {
-    for (let y = boxAnchor.y; y < boxAnchor.y + dimensions.y; y += 1) {
-      for (let x = boxAnchor.x; x < boxAnchor.x + dimensions.x; x += 1) {
-        if (owners[indexOfCell(x, y, z)] === -1) count += 1;
-      }
-    }
-  }
-  return count;
-}
+function cutFromCorners(startCorner, endCorner) {
+  const axes = ["x", "y", "z"];
+  const runAxes = axes.filter(function (axis) { return startCorner[axis] !== endCorner[axis]; });
+  if (runAxes.length !== 1) return null;
+  const runAxis = runAxes[0];
+  if (![0, GRID].includes(startCorner[runAxis]) ||
+      endCorner[runAxis] < 0 || endCorner[runAxis] > GRID) return null;
+  const runMin = Math.min(startCorner[runAxis], endCorner[runAxis]);
+  const runMax = Math.max(startCorner[runAxis], endCorner[runAxis]);
+  if (runMax - runMin < 1) return null;
 
-function boxIsUnclaimed(boxAnchor, dimensions) {
-  const volume = dimensions.x * dimensions.y * dimensions.z;
-  return countUnclaimedCells(boxAnchor, dimensions) === volume;
-}
+  const fixedAxes = axes.filter(function (axis) { return axis !== runAxis; });
+  if (fixedAxes.some(function (axis) { return startCorner[axis] !== endCorner[axis]; })) return null;
+  const boundaryAxis = fixedAxes.find(function (axis) { return startCorner[axis] === 0 || startCorner[axis] === GRID; });
+  const sliceAxis = fixedAxes.find(function (axis) { return axis !== boundaryAxis; });
+  if (boundaryAxis !== "z" || !sliceAxis || startCorner[sliceAxis] < 1 || startCorner[sliceAxis] >= GRID) return null;
 
-function getRegionIndices(boxAnchor, dimensions) {
+  const slice = startCorner[sliceAxis];
   const indices = [];
-  for (let z = boxAnchor.z; z < boxAnchor.z + dimensions.z; z += 1) {
-    for (let y = boxAnchor.y; y < boxAnchor.y + dimensions.y; y += 1) {
-      for (let x = boxAnchor.x; x < boxAnchor.x + dimensions.x; x += 1) {
-        indices.push(indexOfCell(x, y, z));
+  for (let z = 0; z < GRID; z += 1) {
+    for (let y = 0; y < GRID; y += 1) {
+      for (let x = 0; x < GRID; x += 1) {
+        const cell = { x: x, y: y, z: z };
+        if (cell[sliceAxis] === slice && cell[runAxis] >= runMin && cell[runAxis] < runMax) {
+          indices.push(indexOfCell(x, y, z));
+        }
       }
     }
   }
-  return indices;
+
+  const bounds = {
+    minX: -GRID / 2,
+    minY: -GRID / 2,
+    minZ: -GRID / 2,
+    maxX: GRID / 2,
+    maxY: GRID / 2,
+    maxZ: GRID / 2
+  };
+  bounds["min" + runAxis.toUpperCase()] = runMin - GRID / 2;
+  bounds["max" + runAxis.toUpperCase()] = runMax - GRID / 2;
+  bounds["min" + sliceAxis.toUpperCase()] = slice - GRID / 2;
+  bounds["max" + sliceAxis.toUpperCase()] = slice + 1 - GRID / 2;
+  return {
+    runAxis: runAxis,
+    sliceAxis: sliceAxis,
+    boundaryAxis: boundaryAxis,
+    indices: indices,
+    bounds: bounds,
+    center: new THREE.Vector3(
+      (bounds.minX + bounds.maxX) / 2,
+      (bounds.minY + bounds.maxY) / 2,
+      (bounds.minZ + bounds.maxZ) / 2
+    ),
+    complete: endCorner[runAxis] === GRID - startCorner[runAxis],
+    startCorner: { ...startCorner },
+    endCorner: { ...endCorner }
+  };
 }
 
 function syncCaptureGeometry() {
   if (!capture) return;
-  capture.anchor = { x: anchor.x, y: anchor.y, z: anchor.z };
-  capture.dimensions = { x: boxSize.x, y: boxSize.y, z: boxSize.z };
-  capture.indices = getRegionIndices(anchor, boxSize);
-  capture.bounds = boxBounds(anchor, boxSize);
-  capture.center = selectedWorldCenter();
-  captureEdges.scale.set(boxSize.x * 1.035, boxSize.y * 1.035, boxSize.z * 1.035);
+  capture.center.set(
+    (capture.bounds.minX + capture.bounds.maxX) / 2,
+    (capture.bounds.minY + capture.bounds.maxY) / 2,
+    (capture.bounds.minZ + capture.bounds.maxZ) / 2
+  );
+  const size = new THREE.Vector3(
+    capture.bounds.maxX - capture.bounds.minX,
+    capture.bounds.maxY - capture.bounds.minY,
+    capture.bounds.maxZ - capture.bounds.minZ
+  );
+  captureSheet.scale.copy(size);
+  captureSheet.position.copy(capture.center);
+  captureEdges.scale.copy(size.clone().multiplyScalar(1.025));
   captureEdges.position.copy(capture.center);
 }
 
-function beginCapture(allowOccupiedDraft) {
-  if (!gameStarted || gameFinished || capture) return false;
-  if (!allowOccupiedDraft && !boxIsUnclaimed(anchor, boxSize)) {
-    showMessage("Boxes cannot overlap. Drag into open territory.", true);
+function beginCapture(cut) {
+  if (!gameStarted || gameFinished || capture || !cut) return false;
+  if (!cut.indices.some(function (index) { return owners[index] === -1; })) {
+    showMessage("That sheet is already sealed. Choose another open cross-section.", true);
     return false;
   }
-  capture = {
-    anchor: { x: anchor.x, y: anchor.y, z: anchor.z },
-    dimensions: { x: boxSize.x, y: boxSize.y, z: boxSize.z },
-    indices: getRegionIndices(anchor, boxSize),
-    bounds: boxBounds(anchor, boxSize),
-    center: selectedWorldCenter(),
-    startCorner: pointerDown && pointerDown.mode === "draw" ? { ...pointerDown.startCorner } : null
-  };
-  captureEdges.material.color.setHex(PLAYER_COLORS[currentPlayerIndex].number);
+  capture = { ...cut, lastMovedAt: performance.now() / 1000 };
+  const color = PLAYER_COLORS[currentPlayerIndex].number;
+  captureEdges.material.color.setHex(color);
+  captureSheet.material.color.setHex(color);
   captureEdges.visible = true;
+  captureSheet.visible = true;
   syncCaptureGeometry();
   if (qixInside(capture.bounds)) {
     takeQixHit();
     return false;
   }
-  showMessage("Keep holding and drag the box outward. Release the left mouse button to claim it.", false);
+  showMessage("Live Stix sheet. Keep moving across the face, then release at the opposite boundary to seal it.", false);
   return true;
 }
 
 function cancelCapture() {
   capture = null;
   if (captureEdges) captureEdges.visible = false;
+  if (captureSheet) captureSheet.visible = false;
   updateSelection();
+}
+
+function cellIndexAtWorld(position) {
+  const x = Math.floor(position.x + GRID / 2);
+  const y = Math.floor(position.y + GRID / 2);
+  const z = Math.floor(position.z + GRID / 2);
+  if (x < 0 || y < 0 || z < 0 || x >= GRID || y >= GRID || z >= GRID) return -1;
+  return indexOfCell(x, y, z);
+}
+
+function isClaimedAtWorld(position) {
+  const index = cellIndexAtWorld(position);
+  return index >= 0 && owners[index] !== -1;
+}
+
+function openTerritoryComponents() {
+  const visited = new Uint8Array(owners.length);
+  const components = [];
+  const qixCells = new Set(qix.map(function (hazard) { return cellIndexAtWorld(hazard.core.position); }).filter(function (index) { return index >= 0; }));
+  for (let seed = 0; seed < owners.length; seed += 1) {
+    if (owners[seed] !== -1 || visited[seed]) continue;
+    const queue = [seed];
+    const cells = [];
+    let containsQix = false;
+    visited[seed] = 1;
+    for (let head = 0; head < queue.length; head += 1) {
+      const index = queue[head];
+      cells.push(index);
+      if (qixCells.has(index)) containsQix = true;
+      const z = Math.floor(index / (GRID * GRID));
+      const remainder = index - z * GRID * GRID;
+      const y = Math.floor(remainder / GRID);
+      const x = remainder % GRID;
+      const neighbors = [];
+      if (x > 0) neighbors.push(index - 1);
+      if (x + 1 < GRID) neighbors.push(index + 1);
+      if (y > 0) neighbors.push(index - GRID);
+      if (y + 1 < GRID) neighbors.push(index + GRID);
+      if (z > 0) neighbors.push(index - GRID * GRID);
+      if (z + 1 < GRID) neighbors.push(index + GRID * GRID);
+      neighbors.forEach(function (neighbor) {
+        if (owners[neighbor] !== -1 || visited[neighbor]) return;
+        visited[neighbor] = 1;
+        queue.push(neighbor);
+      });
+    }
+    components.push({ cells: cells, containsQix: containsQix });
+  }
+  return components;
+}
+
+function reflectFromClaimedCells(previousPosition, hazard) {
+  if (!isClaimedAtWorld(hazard.core.position)) return;
+  const current = hazard.core.position.clone();
+  const axes = ["x", "y", "z"].sort(function (a, b) {
+    return Math.abs(hazard.velocity[b]) - Math.abs(hazard.velocity[a]);
+  });
+  for (const axis of axes) {
+    const candidate = current.clone();
+    candidate[axis] = previousPosition[axis];
+    if (isClaimedAtWorld(candidate)) continue;
+    hazard.core.position.copy(candidate);
+    hazard.velocity[axis] *= -1;
+    return;
+  }
+  hazard.core.position.copy(previousPosition);
+  hazard.velocity.negate();
 }
 
 function addCompletedVolume(completed, color, ownerIndex) {
@@ -1217,29 +1381,36 @@ function finishCapture() {
   }
   const completed = capture;
   const player = currentPlayer();
-  const newlyClaimed = completed.indices.filter(function (index) { return owners[index] === -1; }).length;
-  if (newlyClaimed !== completed.indices.length) {
-    takeQixHit("box");
+  const newSheetCells = completed.indices.filter(function (index) { return owners[index] === -1; });
+  if (!newSheetCells.length) {
+    cancelCapture();
+    showMessage("That sheet is already claimed. Choose another open cross-section.", true);
     return;
   }
-  completed.indices.forEach(function (index) { owners[index] = currentPlayerIndex; });
-  solidVolumes.push(addCompletedVolume(completed, PLAYER_COLORS[currentPlayerIndex].number, currentPlayerIndex));
+  newSheetCells.forEach(function (index) { owners[index] = currentPlayerIndex; });
+  let enclosedCells = 0;
+  openTerritoryComponents().forEach(function (component) {
+    if (component.containsQix) return;
+    component.cells.forEach(function (index) { owners[index] = currentPlayerIndex; });
+    enclosedCells += component.cells.length;
+  });
   qix.forEach(function (hazard) {
     hazard.trailPoints = [hazard.core.position.clone()];
     hazard.trail.geometry.dispose();
     hazard.trail.geometry = new THREE.BufferGeometry().setFromPoints(hazard.trailPoints);
   });
+  const newlyClaimed = newSheetCells.length + enclosedCells;
   player.claimedCells += newlyClaimed;
-  player.boxes += 1;
+  player.cuts += 1;
   const territoryPoints = newlyClaimed / owners.length * 100;
   refreshCellColors();
   cancelCapture();
   updateScoreboard();
-  showMessage(
-    player.name + " claimed " + (newlyClaimed / completed.indices.length * 100).toFixed(0) + "% of the box. +" +
-    territoryPoints.toFixed(1) + " territory points and +1 box point.",
-    false
-  );
+  showMessage(player.name + " sealed a Stix sheet and claimed " + territoryPoints.toFixed(1) + "% of the arena.", false);
+  if (player.claimedCells / owners.length >= 0.75) {
+    endMatch(player.name + " claimed 75% of the arena and cleared the board.");
+    return;
+  }
   if (playerCount > 1) {
     endTurn("capture");
   } else {
@@ -1248,7 +1419,7 @@ function finishCapture() {
 }
 
 function playerPointTotal(player) {
-  return player.boxes + player.claimedCells / owners.length * 100;
+  return player.cuts + player.claimedCells / owners.length * 100;
 }
 
 function takeCommittedHit(volume, hazard, time) {
@@ -1268,13 +1439,13 @@ function takeCommittedHit(volume, hazard, time) {
   const lifeMessage = !wasAlive
     ? player.name + " is already out."
     : player.alive ? "Life lost: " + player.lives + " left." : "Last life lost. " + player.name + " is out.";
-  showMessage("A Qubix hit " + player.name + "'s glass cube. " + lifeMessage + " Shockwave incoming.", true);
+  showMessage("A Qix hazard reached " + player.name + "'s claimed territory. " + lifeMessage, true);
   createCubeShockwave(volume, hazard, time);
   bounceHazardFromVolume(hazard, volume);
 }
 
 function takeQixHit(collisionType) {
-  if (!capture || gameFinished) return;
+  if ((!capture && collisionType !== "sparx") || gameFinished) return;
   const player = currentPlayer();
   if (pointerDown && pointerDown.mode === "draw") pointerDown.failed = true;
   cancelCapture();
@@ -1282,10 +1453,12 @@ function takeQixHit(collisionType) {
   if (player.lives === 0) player.alive = false;
   refreshCellColors();
   updateScoreboard();
-  const collision = collisionType === "box"
-    ? "The live box crossed a completed box boundary"
-    : "A Qubix touched the live box";
-  showMessage(collision + ". Draft lost, no points. Life lost: " + player.lives + " left.", true);
+  const collision = collisionType === "fuse"
+    ? "The fuse caught the unfinished Stix sheet"
+    : collisionType === "sparx"
+      ? "A Sparx caught the perimeter marker"
+      : "A Qix touched the live Stix sheet";
+  showMessage(collision + ". Draft lost, no territory. Life lost: " + player.lives + " left.", true);
   if (playerCount === 1) {
     if (player.lives === 0) endMatch("All three lives are gone. Your run is over.");
     else resetTurnClock();
@@ -1331,7 +1504,7 @@ function endTurn(reason) {
   updateRoundLabel();
   updateSelection();
   let turnMessage = "Turn passed.";
-  if (reason === "hit") turnMessage = "A Qubix hit ended the turn.";
+  if (reason === "hit") turnMessage = "A hazard ended the turn.";
   if (reason === "capture") turnMessage = "Box sealed.";
   if (reason === "timeout") turnMessage = "Time expired.";
   showMessage(turnMessage + " " + currentPlayer().name + " is up for round " + roundNumber + ".", false);
@@ -1349,7 +1522,7 @@ function passTurn(fromTimer) {
     showMessage(fromTimer ? "Time. Your next solo attempt is ready." : "Attempt passed. Your next solo attempt is ready.", false);
     return;
   }
-  if (cancelled) showMessage("Unfinished box canceled. No life lost.", false);
+  if (cancelled) showMessage("Unfinished Stix sheet canceled. No life lost.", false);
   endTurn(fromTimer ? "timeout" : "pass");
 }
 
@@ -1359,7 +1532,7 @@ function renderMatchResults() {
   const winners = players.filter(function (player) { return playerPointTotal(player) === highest; });
   const winnerNames = winners.map(function (player) { return player.name; });
   resultTitle.textContent = winnerNames.length === 1 ? winnerNames[0] + " wins!" : "It's a tie!";
-  resultDescription.textContent = reason + " Points combine each player's percentage of claimed volume with one point per successful box. The highest score wins, even if that player was eliminated earlier.";
+  resultDescription.textContent = reason + " Score combines claimed territory with one point per sealed Stix sheet. The highest score wins, even if that player was eliminated earlier.";
   document.querySelector("#result-eyebrow").textContent = playerCount === 1 ? "RUN COMPLETE" : "MATCH COMPLETE · ROUND " + roundNumber;
   finalScores.replaceChildren();
   players.slice().sort(function (a, b) { return playerPointTotal(b) - playerPointTotal(a); }).forEach(function (player) {
@@ -1370,7 +1543,7 @@ function renderMatchResults() {
     label.textContent = player.name + (player.alive ? " · still in" : " · eliminated");
     const score = document.createElement("strong");
     const territoryPercent = player.claimedCells / owners.length * 100;
-    score.textContent = playerPointTotal(player).toFixed(1) + " points · " + territoryPercent.toFixed(1) + "% · " + player.boxes + " boxes";
+    score.textContent = playerPointTotal(player).toFixed(1) + " points · " + territoryPercent.toFixed(1) + "% · " + player.cuts + " sheets";
     row.append(label, score);
     finalScores.append(row);
   });
@@ -1410,7 +1583,7 @@ function updateScoreboard() {
     name.textContent = player.name;
     const score = document.createElement("span");
     score.className = "player-score";
-    score.textContent = playerPointTotal(player).toFixed(1) + " points · " + player.boxes + " boxes";
+    score.textContent = playerPointTotal(player).toFixed(1) + " points · " + player.cuts + " sheets";
     const territory = document.createElement("span");
     territory.className = "player-territory";
     territory.textContent = (player.claimedCells / owners.length * 100).toFixed(1) + "% territory";
@@ -1462,129 +1635,43 @@ function findGridCornerAt(clientX, clientY, maxDistance, validStartsOnly) {
     : null;
 }
 
-function boxOptionsFromStartCorner(corner) {
-  const options = [];
-  [-1, 1].forEach(function (xDirection) {
-    [-1, 1].forEach(function (yDirection) {
-      [-1, 1].forEach(function (zDirection) {
-        const boxAnchor = {
-          x: corner.x + (xDirection < 0 ? -MIN_BOX_AXIS : 0),
-          y: corner.y + (yDirection < 0 ? -MIN_BOX_AXIS : 0),
-          z: corner.z + (zDirection < 0 ? -MIN_BOX_AXIS : 0)
-        };
-        const dimensions = { x: MIN_BOX_AXIS, y: MIN_BOX_AXIS, z: MIN_BOX_AXIS };
-        const inArena = ["x", "y", "z"].every(function (axis) {
-          return boxAnchor[axis] >= 0 && boxAnchor[axis] + dimensions[axis] <= GRID;
-        });
-        if (inArena && boxIsUnclaimed(boxAnchor, dimensions)) {
-          options.push({ anchor: boxAnchor, dimensions: dimensions });
-        }
-      });
-    });
-  });
-  return options;
-}
-
 function isArenaBoundaryCorner(corner) {
   return corner.x === 0 || corner.x === GRID ||
     corner.y === 0 || corner.y === GRID ||
     corner.z === 0 || corner.z === GRID;
 }
 
-function isCompletedBoxCorner(corner) {
-  return solidVolumes.some(function (volume) {
-    const min = {
-      x: volume.minX + GRID / 2,
-      y: volume.minY + GRID / 2,
-      z: volume.minZ + GRID / 2
-    };
-    const max = {
-      x: volume.maxX + GRID / 2,
-      y: volume.maxY + GRID / 2,
-      z: volume.maxZ + GRID / 2
-    };
-    return ["x", "y", "z"].every(function (axis) {
-      return corner[axis] === min[axis] || corner[axis] === max[axis];
-    });
-  });
-}
-
 function isValidStartCorner(corner) {
-  const allowedOrigin = isArenaBoundaryCorner(corner) || isCompletedBoxCorner(corner);
-  return allowedOrigin && boxOptionsFromStartCorner(corner).length > 0;
-}
-
-function boxOptionsFromCorners(startCorner, endCorner) {
-  if (["x", "y", "z"].every(function (axis) { return startCorner[axis] === endCorner[axis]; })) {
-    return { options: [], blockedOption: null };
+  if (!isArenaBoundaryCorner(corner)) return false;
+  for (const axis of ["x", "y", "z"]) {
+    if (corner[axis] !== 0 && corner[axis] !== GRID) continue;
+    const endpoint = { ...corner, [axis]: GRID - corner[axis] };
+    const cut = cutFromCorners(corner, endpoint);
+    if (cut && cut.indices.some(function (index) { return owners[index] === -1; })) return true;
   }
-  const axisOptions = ["x", "y", "z"].map(function (axis) {
-    const delta = endCorner[axis] - startCorner[axis];
-    const size = Math.max(MIN_BOX_AXIS, Math.abs(delta));
-    let directions;
-    if (delta > 0) directions = [1];
-    else if (delta < 0) directions = [-1];
-    else directions = startCorner[axis] <= GRID - MIN_BOX_AXIS ? [1, -1] : [-1, 1];
-    return directions.map(function (direction) {
-      return {
-        anchor: direction > 0 ? startCorner[axis] : startCorner[axis] - size,
-        size: size
-      };
-    }).filter(function (option) {
-      return option.anchor >= 0 && option.anchor + option.size <= GRID;
-    });
-  });
-
-  const options = [];
-  let blockedOption = null;
-  axisOptions[0].forEach(function (x) {
-    axisOptions[1].forEach(function (y) {
-      axisOptions[2].forEach(function (z) {
-        const boxAnchor = { x: x.anchor, y: y.anchor, z: z.anchor };
-        const dimensions = { x: x.size, y: y.size, z: z.size };
-        const candidate = { anchor: boxAnchor, dimensions: dimensions };
-        if (boxIsUnclaimed(boxAnchor, dimensions)) options.push(candidate);
-        else if (!blockedOption) blockedOption = candidate;
-      });
-    });
-  });
-  return { options: options, blockedOption: blockedOption };
+  return false;
 }
 
 function updateDrawPreview(endCorner) {
-  const result = boxOptionsFromCorners(pointerDown.startCorner, endCorner);
-  const options = result.options;
-  if (!options.length) {
-    if (result.blockedOption) {
-      anchor = result.blockedOption.anchor;
-      boxSize = result.blockedOption.dimensions;
-      pointerDown.invalidEnd = false;
-      updateSelection();
-      if (!capture) {
-        if (!beginCapture(true) || !capture) return false;
-      } else {
-        syncCaptureGeometry();
-      }
-      takeQixHit("box");
-      return false;
-    }
+  const cut = cutFromCorners(pointerDown.startCorner, endCorner);
+  if (!cut) {
     pointerDown.invalidEnd = true;
-    if (capture) showMessage("Keep the box over some unclaimed space, then release to claim it.", true);
+    if (capture) showMessage("Drag a straight sheet from one arena edge all the way to its opposite edge.", true);
     return false;
   }
-
   pointerDown.invalidEnd = false;
-  anchor = options[0].anchor;
-  boxSize = options[0].dimensions;
-  updateSelection();
-  if (!capture) return beginCapture();
-
+  if (!capture) return beginCapture(cut);
+  Object.assign(capture, cut, { lastMovedAt: performance.now() / 1000 });
+  captureEdges.material.color.setHex(PLAYER_COLORS[currentPlayerIndex].number);
+  captureSheet.material.color.setHex(PLAYER_COLORS[currentPlayerIndex].number);
   syncCaptureGeometry();
   if (qixInside(capture.bounds)) {
     takeQixHit();
     return false;
   }
-  showMessage("Live box " + boxSize.x + "×" + boxSize.y + "×" + boxSize.z + " · release left click to claim.", false);
+  showMessage(capture.complete
+    ? "The Stix sheet reached safe ground. Release to seal it."
+    : "The Stix sheet is growing through the open volume. Keep drawing to the far edge.", false);
   return true;
 }
 
@@ -1607,11 +1694,11 @@ function onPointerDown(event) {
     hoveredCorner = null;
     updateSelection();
     canvas.style.cursor = "grabbing";
-    showMessage("Hold left click and drag outward from the grid corner. Release to claim the box.", false);
+    showMessage("Hold and drag from an open edge to its opposite edge to draw a Stix sheet.", false);
     return;
   }
   if (nearbyGridCorner) {
-    showMessage("Start from an arena boundary or an open corner of a completed box.", true);
+    showMessage("Start at a highlighted arena edge corner, then draw straight across to the opposite edge.", true);
     return;
   }
   canvas.setPointerCapture(event.pointerId);
@@ -1650,12 +1737,11 @@ function onPointerUp() {
   if (!pointerDown) return;
   const drawState = pointerDown;
   if (drawState.mode === "draw") {
-    if (capture && !drawState.failed && !drawState.invalidEnd) finishCapture();
-    else if (capture && drawState.invalidEnd) {
-      cancelCapture();
-      showMessage("Box canceled because it covered no unclaimed territory. No points or life lost.", true);
+    if (capture && !drawState.failed && !drawState.invalidEnd && capture.complete) finishCapture();
+    else if (capture && !drawState.failed) {
+      takeQixHit("fuse");
     } else if (!drawState.failed && !capture) {
-      showMessage("Drag from a valid corner. Each side must span at least one grid cell.", true);
+      showMessage("Choose a highlighted starting corner, then draw a full straight cut across the arena.", true);
     }
   }
   pointerDown = null;
@@ -1686,7 +1772,7 @@ function handleKeydown(event) {
   else if (key === "escape" && capture) {
     cancelCapture();
     if (pointerDown && pointerDown.mode === "draw") pointerDown.failed = true;
-    showMessage("Box canceled. No points or life lost.", false);
+    showMessage("Stix sheet canceled. No territory or life lost.", false);
   }
 }
 
@@ -1696,8 +1782,8 @@ function renderNameInputs() {
   roundSetting.hidden = gameMode !== "multiplayer";
   rosterLabel.textContent = gameMode === "solo" ? "Your callsign" : count + " human players · choose names";
   setupRules.textContent = gameMode === "solo"
-    ? "Solo survival · 3 lives · 30 seconds per turn · score by claiming boxes and territory"
-    : "Local hot-seat · no bots · 3 lives each · 30 seconds per turn · highest score wins";
+    ? "Solo Qix run · 3 lives · seal Stix sheets · claim 75% to clear the arena"
+    : "Local hot-seat · no bots · 3 lives each · 30 seconds per turn · highest territory score wins";
   startButton.textContent = gameMode === "solo" ? "Start solo run" : "Start " + count + "-player match";
   nameFields.classList.toggle("solo-roster", gameMode === "solo");
   nameFields.replaceChildren();
@@ -1731,8 +1817,6 @@ function startGame() {
   roundNumber = 1;
   currentPlayerIndex = 0;
   actedThisRound = new Set();
-  boxSize = { x: MIN_BOX_AXIS, y: MIN_BOX_AXIS, z: MIN_BOX_AXIS };
-  anchor = { x: 0, y: 0, z: 0 };
   pointerDown = null;
   hoveredCorner = null;
   owners = new Int8Array(GRID * GRID * GRID).fill(-1);
@@ -1746,7 +1830,7 @@ function startGame() {
       id: index,
       name: input.value.trim() || "Player " + (index + 1),
       claimedCells: 0,
-      boxes: 0,
+      cuts: 0,
       lives: 3,
       alive: true
     };
@@ -1764,7 +1848,7 @@ function startGame() {
   updateScoreboard();
   updateRoundLabel();
   updateClockLabel();
-  showMessage("Start at an outer grid corner or an open committed-cube corner. Drag to size a wireframe and release to commit.", false);
+  showMessage("Start at a highlighted boundary corner, draw a live sheet across the open 3D field, and seal it at the far edge.", false);
 }
 
 function animate(timestamp) {
@@ -1772,6 +1856,7 @@ function animate(timestamp) {
   const delta = lastFrame ? Math.min(0.05, (timestamp - lastFrame) / 1000) : 0;
   lastFrame = timestamp;
   updateQix(delta, time);
+  updateSparx(time);
   updateCubeEffects(time);
   if (gameStarted && !gameFinished) {
     turnRemaining -= delta;
@@ -1783,8 +1868,9 @@ function animate(timestamp) {
       updateClockLabel();
     }
     if (capture) {
-      capture.bounds = boxBounds(anchor, boxSize);
-      if (qixInside(capture.bounds)) {
+      if (pointerDown && pointerDown.mode === "draw" && time - capture.lastMovedAt >= 2.5) {
+        takeQixHit("fuse");
+      } else if (qixInside(capture.bounds)) {
         takeQixHit();
       }
     }

@@ -4,10 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#080d17">
-  <title>QUBIX | 3D territory strategy game</title>
-  <meta name="description" content="Claim space in a living 3D grid. Play QUBIX solo or take turns with 2–4 human players. No bots.">
-  <meta property="og:title" content="QUBIX | 3D territory strategy game">
-  <meta property="og:description" content="Draw and seal cubes, survive roaming hazards, and claim a world in three dimensions. Solo or 2–4 human players, with no bots.">
+  <title>QUBIX | Qix-inspired 3D territory game</title>
+  <meta name="description" content="Draw risky Stix sheets through a 3D field, avoid Qix and Sparx, and claim empty regions. Solo or 2–4 human players, with no bots.">
+  <meta property="og:title" content="QUBIX | Qix-inspired 3D territory game">
+  <meta property="og:description" content="Draw and seal Stix sheets through a living 3D field. Avoid Qix and perimeter Sparx as you claim territory in solo or 2–4 player hot-seat games.">
   <meta property="og:image" content="https://playbutterflyfx.com/qix3d/qix3d_concept.png">
   <link rel="stylesheet" href="./styles.css">
 </head>
@@ -25,12 +25,12 @@
 
     <section class="scoreboard" id="scoreboard" aria-label="Player scores"></section>
 
-    <div class="game-message" id="game-message" aria-live="polite">Start at an outer grid corner or an open committed-cube corner.</div>
+    <div class="game-message" id="game-message" aria-live="polite">Start at a highlighted boundary corner and draw a Stix sheet across the open 3D field.</div>
 
     <section class="toolbar" aria-label="Game controls">
       <div class="draw-instruction">
-        <span class="control-label">DRAW A CUBE OR RECTANGLE · MINIMUM 1 GRID CELL PER SIDE</span>
-        <span>Start at a glowing valid corner, drag each side to size, then release to claim.</span>
+        <span class="control-label">DRAW A STIX SHEET · SEAL IT AT THE FAR EDGE</span>
+        <span>Hold and drag straight across the open face. Qix can break your live trail.</span>
       </div>
       <div class="action-controls">
         <button class="secondary-button" id="pass-button" type="button">Pass turn <kbd>P</kbd></button>
@@ -39,28 +39,28 @@
 
     <aside class="help-panel" id="help-panel" hidden>
       <button class="close-help" id="close-help" type="button" aria-label="Close rules">×</button>
-      <h2>How Qubix plays</h2>
-      <p>Play solo or with 2–4 human players taking turns on the same device. There are no bots. The arena grows with the multiplayer group. Start at a highlighted corner on the outer grid or at an open corner of a committed cube. Hold left click or touch, drag to size a cube or rectangle, then release to commit it. The in-progress box is a wireframe in the active player's color. Cubes may touch face to face, but cannot overlap.</p>
-      <p>Committed cubes become glassy, translucent barriers in their owner's color. Qubix drift and pulse; each has a distinct buzz that grows tenser as it closes on a live draft. Some wander while others home in. If any Qubix tentacle or body touches a draft, the draft fails and its player loses a life. If any part touches a committed cube, its owner loses a life. A visible shockwave crosses the glass cube, then pops it and reopens its territory. Qubix cannot pass through intact cubes.</p>
-      <p>Each successful cube scores one point plus its share of the arena territory. The scoreboard shows points and territory percentage. In multiplayer, the highest score wins even if eliminated earlier. Solo continues until all three lives are gone. Passing or the 30-second clock cancels an unfinished attempt without a life loss.</p>
-      <p class="key-help">Draw: hold and drag from a glowing corner, then release · Cancel: Esc · Pass: P · Orbit: drag away from a corner · Zoom: wheel</p>
+      <h2>How QUBIX plays</h2>
+      <p>QUBIX brings Qix-style territory play into a 3D field. Play solo or with 2–4 human players taking turns on the same device. There are no bots. Start at a highlighted corner along the front or back boundary. Hold left click or touch and draw a straight line across the face. Your Stix trail grows into a thin sheet through the full depth of the arena. Release when it reaches the opposite edge to seal the cut.</p>
+      <p>Two Qix roam the open volume. If a Qix touches your live Stix sheet, you lose a life. Stop drawing before the sheet reaches safe ground and the fuse catches it. Sparx patrol the safe perimeter; if one catches your marker while you draw, you lose a life. When a sheet seals, QUBIX flood-fills the connected 3D regions. Any region with no Qix is claimed in your color; regions still holding a Qix stay open.</p>
+      <p>Each sealed sheet adds one point plus the percentage of territory you claim. Clear the arena by owning 75%. Each player has three lives. In multiplayer, the highest score wins at the selected round limit or when someone clears 75%. Solo ends when you clear the arena or lose all three lives. Passing or the 30-second turn clock cancels an unfinished attempt.</p>
+      <p class="key-help">Draw: hold and drag from a glowing boundary corner to its opposite edge · Cancel: Esc · Pass: P · Orbit: drag away from a corner · Zoom: wheel</p>
     </aside>
 
     <section class="overlay" id="welcome" aria-modal="true" role="dialog" aria-labelledby="welcome-title">
       <div class="welcome-card">
-        <div class="welcome-art"><img src="./qix3d_concept.png" alt="QUBIX promo art: a glowing 3D territory grid, colorful captured boxes and roaming hazards"></div>
+        <div class="welcome-art"><img src="./qix3d_concept.png" alt="QUBIX promo art: a glowing 3D territory grid, colorful captured regions and roaming hazards"></div>
         <div class="welcome-copy">
           <p class="eyebrow">Mission lobby · 1–4 human players</p>
           <h1 id="welcome-title">QUBIX <span class="lobby-word">LOBBY</span></h1>
-          <p class="welcome-description">Claim space inside a living 3D grid. Draw a box from a glowing corner, seal it as glass, and stay ahead of the roaming Qubix that can break into your territory.</p>
+          <p class="welcome-description">A Qix-inspired 3D challenge. Draw live Stix sheets through the open volume, avoid two roaming Qix and perimeter Sparx, then watch empty regions snap into your color.</p>
           <div class="mode-picker" role="group" aria-label="Choose a play mode">
             <button class="mode-card is-selected" type="button" data-game-mode="solo" aria-pressed="true">
               <strong>Solo run</strong>
-              <small>1 human · build your high score</small>
+              <small>1 human · clear 75% or survive three lives</small>
             </button>
             <button class="mode-card" type="button" data-game-mode="multiplayer" aria-pressed="false">
               <strong>Local multiplayer</strong>
-              <small>2–4 humans · take turns on one device</small>
+              <small>2–4 humans · hot-seat territory match · no bots</small>
             </button>
           </div>
           <div class="setup-row" id="player-count-row" hidden>
@@ -83,7 +83,7 @@
           </div>
           <p class="roster-label" id="roster-label">Your callsign</p>
           <div class="name-fields" id="name-fields"></div>
-          <p class="setup-rules" id="setup-rules">Solo survival · 3 lives · 30 seconds per turn · score by claiming boxes and territory</p>
+          <p class="setup-rules" id="setup-rules">Solo Qix run · 3 lives · seal Stix sheets · claim 75% to clear the arena</p>
           <button class="primary-button start-button" id="start-button" type="button">Start solo run</button>
           <a class="lobby-home-link" href="../">Back to all games</a>
         </div>
