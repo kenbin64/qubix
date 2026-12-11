@@ -1,35 +1,27 @@
 # QUBIX
 
-QUBIX is a human-only 3D territory game inspired by the arcade classic Qix. Draw a live trail through open space, seal a cut before the hazards reach it, and claim the regions the Qix leave behind.
+QUBIX is a human-only 3D territory game inspired by the arcade classic Qix. Draw a live cube through open space, seal it before a roaming Qix reaches the draft, and turn the claimed volume into permanent territory.
 
 Play at [playbutterflyfx.com/qix3d](https://playbutterflyfx.com/qix3d/).
 
-## The idea
+## How it plays
 
-Qix asks you to draw from a safe boundary through open territory and reconnect before a roaming Qix touches the unfinished Stix trail. A completed trail divides the field. The side without a Qix fills in as claimed territory. QUBIX keeps that loop and maps it into a 3D voxel arena.
+Start from a highlighted corner on the arena boundary or an exposed corner of a completed cube. Hold the left mouse button or touch and drag to size a cube or rectangular box. The draft is a wireframe in your color. Release to claim it and fill the completed cube.
 
-In QUBIX, a drawn Stix trail grows into a thin sheet that crosses the full depth of the arena. The sheet divides the open volume into connected 3D regions. Regions containing a Qix stay open; empty regions fill in the active player's color. Two Qix roam inside the unclaimed volume while two Sparx patrol the front and back perimeter.
+Two Qix move independently through the unclaimed volume. If one touches the live wireframe, it breaks and the active player loses a life. A successful cube becomes permanent safe territory. Qix bounce off completed cubes, cannot reclaim them, and have less open space to cross. New cubes cannot overlap claimed space. If the pointer reaches a blocked area during a draw, the game holds the last valid open shape for you to seal.
 
-## Rules
-
-- Start from a highlighted corner on the perimeter of the front or back face.
-- Hold the left mouse button or touch and drag a straight line across the face to the opposite edge. The live Stix sheet grows through the 3D volume as you draw.
-- Seal the sheet by reaching the opposite edge. A Qix touching the live sheet costs a life. Releasing before the cut reaches safe ground triggers the fuse and costs a life.
-- Sparx travel around the safe perimeter. If one catches your marker during a draw, you lose a life.
-- When a sheet seals, QUBIX flood-fills the remaining open voxels. Every connected region without a Qix is claimed. Regions that contain a Qix remain open.
-- Claiming territory adds its percentage of the arena to your score. Each sealed sheet adds one bonus point.
-- Each player has three lives. A player who claims 75% clears the arena.
+Each sealed cube adds one cube point and points for the share of the arena it claims. The scoreboard shows total points and claimed territory. Each player has three lives. Claiming 75% of the arena clears the board.
 
 ## Modes
 
-- **Solo:** one human player. Clear 75% of the arena or continue until all three lives are gone.
+- **Solo:** one human player. Claim 75% of the arena or continue until all three lives are gone.
 - **Local multiplayer:** 2–4 humans take turns on the same device. There are no bots and no online matchmaking. Choose 3, 5, or 10 rounds, or play survival. The highest score wins when the match ends.
 
-The turn clock is 30 seconds. Passing or timing out cancels an unfinished attempt without costing a life.
+Each turn lasts 30 seconds. Passing or timing out cancels an unfinished draft without costing a life.
 
 ## Controls
 
-- **Draw:** hold the left mouse button or touch a highlighted perimeter corner, drag across the open face, then release at the far edge to seal the sheet.
+- **Draw:** hold the left mouse button or touch a highlighted corner, drag to size the draft, then release to seal it.
 - **Orbit:** drag away from a highlighted corner.
 - **Zoom:** use the mouse wheel.
 - **Cancel:** press `Esc`.
@@ -43,10 +35,10 @@ QUBIX uses browser ES modules, so serve the repository over HTTP instead of open
 py -m http.server 8000
 ```
 
-Then open [http://localhost:8000](http://localhost:8000). The Three.js module files are included in `vendor/`; the full MIT license is in `vendor/THREE-LICENSE.md`.
+Then open [http://localhost:8000](http://localhost:8000). The Three.js module files are included in `vendor/`; its MIT license is in `vendor/THREE-LICENSE.md`.
 
-The promo scene is included as `qix3d_concept.blend` with its Blender setup script, `create_qix_scene.py`. The rendered front-page artwork is `qix3d_concept.png`.
+The front-page promo artwork is `qix3d_concept.png`. Its Blender source is `qix3d_concept.blend` with setup script `create_qix_scene.py`.
 
 ## Reference
 
-The classic trail, hazard, fuse, and territory-capture loop is described in [Qix](https://en.wikipedia.org/wiki/Qix) and the [Atari arcade manual](https://www.aurcade.com/games/manuals/00000172.pdf#page=7). QUBIX adapts that loop to a 3D grid by turning the Stix line into a full-depth sheet and resolving the resulting 3D regions with flood fill.
+The original Qix game uses a live trail and roaming hazards to capture territory. QUBIX adapts that risk-and-claim loop to 3D by making the live draft a cube or rectangular volume and completed territory a permanent solid barrier. See [Qix](https://en.wikipedia.org/wiki/Qix) and the [Atari arcade manual](https://www.aurcade.com/games/manuals/00000172.pdf#page=7).

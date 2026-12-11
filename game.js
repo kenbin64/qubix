@@ -1,10 +1,8 @@
 import * as THREE from "./vendor/three.module.js";
 
 let GRID = 7;
+const MIN_BOX_AXIS = 1;
 const TURN_SECONDS = 30;
-const QIX_TENTACLE_COUNT = 7;
-const QIX_TENTACLE_SEGMENTS = 6;
-const QIX_TENTACLE_GEOMETRY = new THREE.CylinderGeometry(1, 1, 1, 7, 1, true);
 const QIX_AUDIO_SPECS = [
   { frequency: 64, wave: "sawtooth", filter: 310, pan: -0.82, pulse: 2.1 },
   { frequency: 82, wave: "triangle", filter: 420, pan: -0.49, pulse: 2.7 },
@@ -48,7 +46,6 @@ let scene;
 let camera;
 let cellMesh;
 let captureEdges;
-let captureSheet;
 let anchorMarker;
 let gridCornerPoints;
 let solidVolumeGroup;
@@ -59,9 +56,7 @@ let pointer = new THREE.Vector2();
 let cellCoords = [];
 let owners = new Int8Array(GRID * GRID * GRID).fill(-1);
 let qix = [];
-let sparx = [];
 let solidVolumes = [];
-let shockwaves = [];
 let players = [];
 let currentPlayerIndex = 0;
 let playerCount = 1;
@@ -69,6 +64,8 @@ let gameMode = "solo";
 let roundNumber = 1;
 let roundLimit = 5;
 let actedThisRound = new Set();
+let boxSize = { x: MIN_BOX_AXIS, y: MIN_BOX_AXIS, z: MIN_BOX_AXIS };
+let anchor = { x: 0, y: 0, z: 0 };
 let capture = null;
 let turnRemaining = TURN_SECONDS;
 let gameStarted = false;
@@ -110,7 +107,7 @@ function showMessage(message, isAlert) {
   if (!isAlert && gameStarted) {
     messageTimer = setTimeout(function () {
       if (gameStarted && !gameFinished && !capture) {
-        gameMessage.textContent = "Start at a highlighted boundary corner and draw a Stix sheet across the open 3D field.";
+        gameMessage.textContent = "Start at an outer grid corner or an open committed-cube corner.";
       }
     }, 3600);
   }
@@ -150,7 +147,6 @@ function setupRenderer() {
   createGridCorners();
   createSelection();
   createQix();
-  createSparx();
   addStars();
   raycaster = new THREE.Raycaster();
   window.addEventListener("resize", resizeRenderer);
@@ -328,7 +324,6 @@ function configureArenaForPlayers(count) {
   createStage();
   createBoard();
   createGridCorners();
-  createSparx();
   updateCameraPosition();
   updateSelection();
 }
@@ -344,19 +339,6 @@ function refreshCellColors() {
 }
 
 function createSelection() {
-  captureSheet = new THREE.Mesh(
-    new THREE.BoxGeometry(1, 1, 1),
-    new THREE.MeshBasicMaterial({
-      color: 0xffffff,
-      transparent: true,
-      opacity: 0.24,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-      toneMapped: false
-    })
-  );
-  captureSheet.renderOrder = 7;
-  captureSheet.visible = false;
   captureEdges = new THREE.LineSegments(
     new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1)),
     new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 1, depthTest: false })
@@ -376,8 +358,16 @@ function createSelection() {
   captureEdges.renderOrder = 8;
   anchorMarker.visible = false;
   captureEdges.visible = false;
-  scene.add(anchorMarker, captureSheet, captureEdges);
+  scene.add(anchorMarker, captureEdges);
   updateSelection();
+}
+
+function selectedWorldCenter() {
+  return new THREE.Vector3(
+    anchor.x + boxSize.x / 2 - GRID / 2,
+    anchor.y + boxSize.y / 2 - GRID / 2,
+    anchor.z + boxSize.z / 2 - GRID / 2
+  );
 }
 
 function updateSelection() {
@@ -389,149 +379,8 @@ function updateSelection() {
   if (capture) {
     const color = PLAYER_COLORS[currentPlayerIndex].number;
     captureEdges.material.color.setHex(color);
-    captureSheet.material.color.setHex(color);
     syncCaptureGeometry();
   }
-}
-
-function createNebulaTexture() {
-  const size = 160;
-  const source = document.createElement("canvas");
-  source.width = size;
-  source.height = size;
-  const context = source.getContext("2d");
-  context.clearRect(0, 0, size, size);
-  context.globalCompositeOperation = "lighter";
-  for (let i = 0; i < 13; i += 1) {
-    const x = size * (0.25 + Math.random() * 0.5);
-    const y = size * (0.25 + Math.random() * 0.5);
-    const radius = 19 + Math.random() * 46;
-    const gradient = context.createRadialGradient(x, y, 0, x, y, radius);
-    gradient.addColorStop(0, "rgba(255,255,255,0.5)");
-    gradient.addColorStop(0.38, "rgba(255,255,255,0.2)");
-    gradient.addColorStop(0.76, "rgba(255,255,255,0.045)");
-    gradient.addColorStop(1, "rgba(255,255,255,0)");
-    context.fillStyle = gradient;
-    context.fillRect(x - radius, y - radius, radius * 2, radius * 2);
-  }
-  const texture = new THREE.CanvasTexture(source);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  return texture;
-}
-
-function addNebulaParticles(parent, color, count, radius, pointSize, opacity) {
-  const positions = [];
-  for (let i = 0; i < count; i += 1) {
-    const vertical = Math.random() * 2 - 1;
-    const angle = Math.random() * Math.PI * 2;
-    const ring = Math.sqrt(1 - vertical * vertical);
-    const distance = radius * (0.18 + Math.pow(Math.random(), 0.68) * 0.82);
-    positions.push(
-      Math.cos(angle) * ring * distance,
-      vertical * distance * (0.68 + Math.random() * 0.5),
-      Math.sin(angle) * ring * distance
-    );
-  }
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
-  const material = new THREE.PointsMaterial({
-    color: color,
-    toneMapped: false,
-    size: pointSize,
-    sizeAttenuation: true,
-    transparent: true,
-    opacity: opacity,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-    depthTest: false
-  });
-  const particles = new THREE.Points(geometry, material);
-  particles.renderOrder = 10;
-  parent.add(particles);
-  return particles;
-}
-
-function createTentacles(parent, color, seed) {
-  const material = new THREE.MeshStandardMaterial({
-    color: color,
-    emissive: color,
-    emissiveIntensity: 0.38,
-    roughness: 0.32,
-    metalness: 0.08,
-    transparent: true,
-    opacity: 0.86,
-    depthWrite: false
-  });
-  const tipGeometry = new THREE.SphereGeometry(0.04, 8, 6);
-  const tentacles = [];
-  for (let index = 0; index < QIX_TENTACLE_COUNT; index += 1) {
-    const azimuth = index / QIX_TENTACLE_COUNT * Math.PI * 2 + seed * 0.41;
-    const elevation = Math.sin(index * 2.17 + seed) * 0.68;
-    const direction = new THREE.Vector3(
-      Math.cos(azimuth) * Math.cos(elevation),
-      Math.sin(elevation),
-      Math.sin(azimuth) * Math.cos(elevation)
-    ).normalize();
-    const reference = Math.abs(direction.y) < 0.82
-      ? new THREE.Vector3(0, 1, 0)
-      : new THREE.Vector3(1, 0, 0);
-    const side = new THREE.Vector3().crossVectors(direction, reference).normalize();
-    const curl = new THREE.Vector3().crossVectors(direction, side).normalize();
-    const segments = [];
-    for (let part = 0; part < QIX_TENTACLE_SEGMENTS; part += 1) {
-      const segment = new THREE.Mesh(QIX_TENTACLE_GEOMETRY, material);
-      segment.renderOrder = 8;
-      parent.add(segment);
-      segments.push(segment);
-    }
-    const tip = new THREE.Mesh(tipGeometry, material);
-    tip.renderOrder = 9;
-    parent.add(tip);
-    tentacles.push({
-      direction: direction,
-      side: side,
-      curl: curl,
-      length: 0.78 + (index % 4) * 0.11,
-      phase: seed * 1.7 + index * 1.83,
-      segments: segments,
-      tip: tip,
-      points: Array.from({ length: QIX_TENTACLE_SEGMENTS + 1 }, function () { return new THREE.Vector3(); })
-    });
-  }
-  return tentacles;
-}
-
-function updateTentacles(hazard, time) {
-  const core = hazard.core;
-  core.updateMatrixWorld(true);
-  hazard.tentacles.forEach(function (tentacle) {
-    const pulse = 0.9 + Math.sin(time * hazard.swimRate + tentacle.phase) * 0.1;
-    const length = tentacle.length * pulse;
-    const localPointAt = function (progress) {
-      const wave = Math.sin(time * hazard.swimRate * 1.25 + tentacle.phase + progress * 5.2);
-      const crossWave = Math.cos(time * hazard.swimRate * 0.82 + tentacle.phase * 1.3 + progress * 4.1);
-      return tentacle.direction.clone().multiplyScalar(0.22 + length * progress)
-        .addScaledVector(tentacle.side, wave * 0.22 * progress)
-        .addScaledVector(tentacle.curl, crossWave * 0.14 * progress);
-    };
-    for (let pointIndex = 0; pointIndex <= QIX_TENTACLE_SEGMENTS; pointIndex += 1) {
-      const progress = pointIndex / QIX_TENTACLE_SEGMENTS;
-      tentacle.points[pointIndex].copy(core.localToWorld(localPointAt(progress)));
-      if (pointIndex === QIX_TENTACLE_SEGMENTS) continue;
-      const start = localPointAt(progress);
-      const end = localPointAt((pointIndex + 1) / QIX_TENTACLE_SEGMENTS);
-      const segmentDirection = end.clone().sub(start);
-      const segmentLength = segmentDirection.length();
-      const radius = 0.075 * (1 - progress) + 0.018;
-      const segment = tentacle.segments[pointIndex];
-      segment.position.copy(start).add(end).multiplyScalar(0.5);
-      segment.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), segmentDirection.normalize());
-      segment.scale.set(radius, segmentLength, radius);
-    }
-    const tipLocal = localPointAt(1);
-    tentacle.tip.position.copy(tipLocal);
-    tentacle.tip.scale.setScalar(0.78 + 0.24 * (0.5 + 0.5 * Math.sin(time * 3.4 + tentacle.phase)));
-  });
 }
 
 function startQixAudio() {
@@ -587,184 +436,132 @@ function updateQixAudio(time) {
   });
 }
 
-function playShockwaveSound() {
-  if (!audioContext || audioContext.state !== "running") return;
-  const now = audioContext.currentTime;
-  const thump = audioContext.createOscillator();
-  const thumpGain = audioContext.createGain();
-  thump.type = "sine";
-  thump.frequency.setValueAtTime(104, now);
-  thump.frequency.exponentialRampToValueAtTime(38, now + 0.38);
-  thumpGain.gain.setValueAtTime(0.14, now);
-  thumpGain.gain.exponentialRampToValueAtTime(0.001, now + 0.42);
-  thump.connect(thumpGain);
-  thumpGain.connect(audioContext.destination);
-  thump.start(now);
-  thump.stop(now + 0.43);
-
-  const crack = audioContext.createOscillator();
-  const crackGain = audioContext.createGain();
-  crack.type = "triangle";
-  crack.frequency.setValueAtTime(520, now);
-  crack.frequency.exponentialRampToValueAtTime(92, now + 0.16);
-  crackGain.gain.setValueAtTime(0.055, now);
-  crackGain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
-  crack.connect(crackGain);
-  crackGain.connect(audioContext.destination);
-  crack.start(now);
-  crack.stop(now + 0.19);
-}
-
 function updateHazardTension(hazard, delta) {
   let target = 0;
   if (capture) {
     const nearest = closestPointOnBounds(hazard.core.position, capture.bounds);
     const distance = hazard.core.position.distanceTo(nearest);
     target = 1 - THREE.MathUtils.clamp(distance / 4.5, 0, 1);
-    if (hazard.behavior !== "attacker") target *= 0.55;
   }
   hazard.tension += (target - hazard.tension) * (1 - Math.exp(-delta * 3.2));
 }
 
 function createQix() {
   const definitions = [
-    { color: 0x58aaff, behavior: "attacker", position: new THREE.Vector3(-2.65, 1.25, -2.35), velocity: new THREE.Vector3(0.66, -0.45, 0.52) },
-    { color: 0x36decf, behavior: "roamer", position: new THREE.Vector3(2.7, -1.8, 2.45), velocity: new THREE.Vector3(-0.58, 0.52, -0.62) },
-    { color: 0xff7180, behavior: "attacker", position: new THREE.Vector3(-2.45, -2.3, 1.95), velocity: new THREE.Vector3(0.52, 0.62, -0.48) },
-    { color: 0xa5ed65, behavior: "roamer", position: new THREE.Vector3(2.3, 2.15, -2.6), velocity: new THREE.Vector3(-0.5, -0.58, 0.62) },
-    { color: 0xff9b48, behavior: "attacker", position: new THREE.Vector3(0.15, 2.9, 0.1), velocity: new THREE.Vector3(0.35, -0.78, 0.31) },
-    { color: 0x55d2fa, behavior: "roamer", position: new THREE.Vector3(-0.35, -2.85, -0.2), velocity: new THREE.Vector3(-0.32, 0.82, -0.34) }
-  ].slice(0, 2);
+    { color: 0x75e7ff, position: new THREE.Vector3(-2.65, 1.25, -2.35), velocity: new THREE.Vector3(0.74, -0.48, 0.56) },
+    { color: 0xff9e72, position: new THREE.Vector3(2.7, -1.8, 2.45), velocity: new THREE.Vector3(-0.68, 0.58, -0.71) }
+  ];
   const spawnScale = GRID / 7 * 0.58;
   definitions.forEach(function (definition) { definition.position.multiplyScalar(spawnScale); });
-  const nebulaTexture = createNebulaTexture();
   qix = definitions.map(function (definition, i) {
     const core = new THREE.Group();
     core.position.copy(definition.position);
-    const spriteLayers = [];
-    const layerSpecs = [
-      { offset: [-0.14, 0.04, 0.02], scale: 2.25, opacity: 0.34 },
-      { offset: [0.17, -0.09, 0.08], scale: 1.72, opacity: 0.31 },
-      { offset: [0.03, 0.18, -0.14], scale: 1.48, opacity: 0.27 },
-      { offset: [-0.04, -0.17, -0.18], scale: 1.95, opacity: 0.2 }
-    ];
-    layerSpecs.forEach(function (spec, layerIndex) {
-      const sprite = new THREE.Sprite(new THREE.SpriteMaterial({
-        map: nebulaTexture,
+    const baseVertices = [
+      [-0.78, -0.19, 0.08], [0.73, 0.35, -0.1],
+      [-0.66, 0.46, -0.12], [0.71, -0.42, 0.16],
+      [-0.34, -0.66, -0.04], [0.42, 0.61, 0.07],
+      [-0.82, 0.12, -0.19], [0.84, -0.08, 0.2],
+      [-0.22, 0.31, -0.5], [0.3, -0.26, 0.48],
+      [-0.48, -0.28, 0.38], [0.52, 0.24, -0.42]
+    ].map(function (point) { return new THREE.Vector3(point[0], point[1], point[2]); });
+    const formGeometry = new THREE.BufferGeometry();
+    formGeometry.setAttribute("position", new THREE.Float32BufferAttribute(new Float32Array(baseVertices.length * 3), 3));
+    const glow = new THREE.LineSegments(
+      formGeometry,
+      new THREE.LineBasicMaterial({
         color: definition.color,
-        toneMapped: false,
         transparent: true,
-        opacity: spec.opacity,
+        opacity: 0.22,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
-        depthTest: false
-      }));
-      sprite.position.set(spec.offset[0], spec.offset[1], spec.offset[2]);
-      sprite.scale.set(spec.scale, spec.scale, 1);
-      sprite.material.rotation = (i * 0.73 + layerIndex * 1.41) % (Math.PI * 2);
-      sprite.renderOrder = 9;
-      sprite.userData.baseScale = spec.scale;
-      sprite.userData.phase = i * 0.8 + layerIndex * 1.7;
-      spriteLayers.push(sprite);
-      core.add(sprite);
-    });
-    const fineParticles = addNebulaParticles(core, definition.color, 95, 0.74, 0.11, 0.56);
-    const hazeParticles = addNebulaParticles(core, definition.color, 42, 0.48, 0.22, 0.2);
-    const tentacles = createTentacles(core, definition.color, i);
-    const spark = new THREE.Mesh(
-      new THREE.IcosahedronGeometry(0.075, 1),
-      new THREE.MeshBasicMaterial({ color: definition.color, toneMapped: false, depthTest: false })
+        depthTest: false,
+        toneMapped: false
+      })
     );
-    spark.renderOrder = 11;
+    const form = new THREE.LineSegments(
+      formGeometry,
+      new THREE.LineBasicMaterial({
+        color: 0xe9fbff,
+        transparent: true,
+        opacity: 0.9,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        depthTest: false,
+        toneMapped: false
+      })
+    );
+    glow.scale.setScalar(1.06);
+    glow.renderOrder = 9;
+    form.renderOrder = 10;
+    form.frustumCulled = false;
+    glow.frustumCulled = false;
+    core.add(glow, form);
+    const spark = new THREE.Mesh(
+      new THREE.SphereGeometry(0.055, 10, 8),
+      new THREE.MeshBasicMaterial({ color: definition.color, toneMapped: false })
+    );
     core.add(spark);
     core.add(new THREE.PointLight(definition.color, 2.8, 3.8, 2));
     scene.add(core);
-    const trailMaterial = new THREE.LineBasicMaterial({ color: definition.color, toneMapped: false, transparent: true, opacity: 0.34, depthWrite: false, depthTest: false });
+    const trailMaterial = new THREE.LineBasicMaterial({ color: definition.color, toneMapped: false, transparent: true, opacity: 0.38, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false });
     const trail = new THREE.Line(new THREE.BufferGeometry(), trailMaterial);
     trail.renderOrder = 8;
     scene.add(trail);
-    const speed = 0.78 + i * 0.045;
+    const speed = 1.15 + i * 0.18;
     const initialDirection = definition.velocity.clone().normalize();
     return {
       core: core,
+      form: form,
+      formGeometry: formGeometry,
+      baseVertices: baseVertices,
+      formPoints: Array.from({ length: baseVertices.length }, function () { return new THREE.Vector3(); }),
+      formSegments: [],
       trail: trail,
       trailPoints: [definition.position.clone()],
       lastTrailAt: 0,
       velocity: initialDirection.clone().multiplyScalar(speed),
       wanderDirection: initialDirection,
       nextWanderAt: Math.random() * 1.4,
-      behavior: definition.behavior,
       speed: speed,
-      turnRate: definition.behavior === "attacker" ? 1.8 : 0.68,
-      swimRate: 1.6 + i * 0.11,
+      turnRate: 0.82,
       color: definition.color,
       audioSpec: QIX_AUDIO_SPECS[i],
       tension: 0,
-      collisionRadius: 0.28,
-      barrierRadius: 1.2,
-      tentacles: tentacles,
-      touchingVolumeIds: new Set(),
-      spriteLayers: spriteLayers,
-      fineParticles: fineParticles,
-      hazeParticles: hazeParticles,
+      collisionRadius: 0.12,
+      solidRadius: 0.9,
+      fieldRadius: 0.9,
       spark: spark,
       phase: i * 1.13
     };
   });
 }
 
-function createSparx() {
-  sparx.forEach(function (enemy) {
-    scene.remove(enemy.mesh);
-    enemy.mesh.traverse(function (object) {
-      if (object.geometry) object.geometry.dispose();
-      if (object.material) object.material.dispose();
-    });
-  });
-  const half = GRID / 2;
-  sparx = [0, GRID].map(function (face, index) {
-    const color = index === 0 ? 0xffa24b : 0xff5a65;
-    const mesh = new THREE.Group();
-    const core = new THREE.Mesh(
-      new THREE.IcosahedronGeometry(0.105, 1),
-      new THREE.MeshBasicMaterial({ color: color, toneMapped: false })
+function updateQixForm(hazard, time) {
+  hazard.core.rotation.x = Math.sin(time * 0.7 + hazard.phase) * 0.38;
+  hazard.core.rotation.y = time * 0.45 + hazard.phase;
+  hazard.core.rotation.z = Math.cos(time * 0.52 + hazard.phase) * 0.3;
+  hazard.core.updateMatrixWorld(true);
+  const positionAttribute = hazard.formGeometry.attributes.position;
+  const positions = positionAttribute.array;
+  hazard.formPoints.forEach(function (worldPoint, index) {
+    const base = hazard.baseVertices[index];
+    const phase = time * (2.5 + index * 0.07) + hazard.phase + index * 1.31;
+    const local = new THREE.Vector3(
+      base.x + Math.sin(phase) * 0.11,
+      base.y + Math.cos(phase * 0.87) * 0.1,
+      base.z + Math.sin(phase * 1.12) * 0.08
     );
-    const ring = new THREE.Mesh(
-      new THREE.TorusGeometry(0.16, 0.025, 7, 18),
-      new THREE.MeshBasicMaterial({ color: 0xffd68b, toneMapped: false, transparent: true, opacity: 0.8 })
-    );
-    mesh.add(core, ring);
-    mesh.userData.ring = ring;
-    mesh.renderOrder = 12;
-    scene.add(mesh);
-    const z = face - half;
-    const route = [
-      new THREE.Vector3(-half, -half, z),
-      new THREE.Vector3(half, -half, z),
-      new THREE.Vector3(half, half, z),
-      new THREE.Vector3(-half, half, z)
-    ];
-    return { mesh: mesh, route: route, phase: index * half * 1.6, speed: 1.35 + index * 0.12 };
+    positions[index * 3] = local.x;
+    positions[index * 3 + 1] = local.y;
+    positions[index * 3 + 2] = local.z;
+    worldPoint.copy(hazard.core.localToWorld(local));
   });
-}
-
-function updateSparx(time) {
-  sparx.forEach(function (enemy) {
-    const route = enemy.route;
-    const loopLength = GRID * route.length;
-    const travel = ((time * enemy.speed + enemy.phase) % loopLength + loopLength) % loopLength;
-    const segment = Math.floor(travel / GRID);
-    const progress = (travel - segment * GRID) / GRID;
-    enemy.mesh.position.copy(route[segment]).lerp(route[(segment + 1) % route.length], progress);
-    enemy.mesh.rotation.z = time * 2.4;
-    enemy.mesh.userData.ring.rotation.x = Math.sin(time * 3 + enemy.phase) * 0.48;
-    enemy.mesh.userData.ring.rotation.y = time * 1.8;
-    const markerCorner = capture ? capture.startCorner : pointerDown && pointerDown.mode === "draw" ? pointerDown.startCorner : null;
-    if (gameStarted && markerCorner && pointerDown && pointerDown.mode === "draw" && !pointerDown.failed) {
-      const marker = worldCorner(markerCorner);
-      if (enemy.mesh.position.distanceTo(marker) <= 0.34) takeQixHit("sparx");
-    }
-  });
+  positionAttribute.needsUpdate = true;
+  hazard.formSegments = [];
+  for (let index = 0; index < hazard.formPoints.length; index += 2) {
+    hazard.formSegments.push({ start: hazard.formPoints[index], end: hazard.formPoints[index + 1] });
+  }
+  hazard.spark.scale.setScalar(1 + Math.sin(time * 6 + hazard.phase) * 0.2);
 }
 
 function addStars() {
@@ -785,39 +582,22 @@ function updateQix(delta, time) {
   qix.forEach(function (hazard) {
     const position = hazard.core.position;
     const movementSpeed = hazard.speed * (1 + speedBoost);
-    if (capture && hazard.behavior === "attacker") {
-      const bounds = capture.bounds;
-      const target = new THREE.Vector3(
-        THREE.MathUtils.clamp(position.x, bounds.minX, bounds.maxX),
-        THREE.MathUtils.clamp(position.y, bounds.minY, bounds.maxY),
-        THREE.MathUtils.clamp(position.z, bounds.minZ, bounds.maxZ)
-      );
-      let direction = target.sub(position);
-      if (direction.lengthSq() < 0.0001) direction = capture.center.clone().sub(position);
-      if (direction.lengthSq() > 0.0001) {
-        direction.normalize().multiplyScalar(movementSpeed);
-        hazard.velocity.lerp(direction, Math.min(1, delta * hazard.turnRate));
-      }
-    } else {
-      if (time >= hazard.nextWanderAt) {
-        const randomDirection = new THREE.Vector3(
-          Math.random() * 2 - 1,
-          Math.random() * 2 - 1,
-          Math.random() * 2 - 1
-        ).normalize();
-        hazard.wanderDirection.lerp(randomDirection, 0.78).normalize();
-        hazard.nextWanderAt = time + 0.75 + Math.random() * 1.7;
-      }
-      const direction = hazard.wanderDirection.clone().multiplyScalar(movementSpeed);
-      hazard.velocity.lerp(direction, Math.min(1, delta * hazard.turnRate));
+    if (time >= hazard.nextWanderAt) {
+      const randomDirection = new THREE.Vector3(
+        Math.random() * 2 - 1,
+        Math.random() * 2 - 1,
+        Math.random() * 2 - 1
+      ).normalize();
+      hazard.wanderDirection.lerp(randomDirection, 0.68).normalize();
+      hazard.nextWanderAt = time + 0.65 + Math.random() * 1.3;
     }
+    const direction = hazard.wanderDirection.clone().multiplyScalar(movementSpeed);
+    hazard.velocity.lerp(direction, Math.min(1, delta * hazard.turnRate));
     if (hazard.velocity.lengthSq() < 0.0001) hazard.velocity.copy(hazard.wanderDirection);
     hazard.velocity.normalize().multiplyScalar(movementSpeed);
-    const previousPosition = position.clone();
     position.addScaledVector(hazard.velocity, delta);
-    reflectFromClaimedCells(previousPosition, hazard);
     ["x", "y", "z"].forEach(function (axis) {
-      const limit = GRID / 2 - 0.08;
+      const limit = GRID / 2 - hazard.fieldRadius - 0.02;
       if (position[axis] > limit) {
         position[axis] = limit;
         hazard.velocity[axis] = -Math.abs(hazard.velocity[axis]);
@@ -826,30 +606,9 @@ function updateQix(delta, time) {
         hazard.velocity[axis] = Math.abs(hazard.velocity[axis]);
       }
     });
-    hazard.core.rotation.x += delta * 1.4;
-    hazard.core.rotation.y += delta * 2.1;
-    updateHazardTension(hazard, delta);
-    hazard.fineParticles.rotation.z += delta * 0.21;
-    hazard.hazeParticles.rotation.x -= delta * 0.17;
-    hazard.spriteLayers.forEach(function (sprite) {
-      const pulse = 1 + Math.sin(time * 1.75 + sprite.userData.phase + hazard.phase) * 0.075;
-      const side = sprite.userData.baseScale * pulse;
-      sprite.scale.set(side, side, 1);
-    });
-    const sparkPulse = 1 + Math.sin(time * 4.2 + hazard.phase) * 0.24;
-    hazard.spark.scale.setScalar(sparkPulse);
-    updateTentacles(hazard, time);
-    const touchingVolumeIds = new Set();
-    if (gameStarted && !gameFinished) {
-      solidVolumes.forEach(function (volume) {
-        if (!hazardTouchesBounds(hazard, volume)) return;
-        touchingVolumeIds.add(volume.id);
-        if (!hazard.touchingVolumeIds.has(volume.id)) takeCommittedHit(volume, hazard, time);
-      });
-    }
-    hazard.touchingVolumeIds = touchingVolumeIds;
     bounceOffSolidVolumes(hazard);
-    updateTentacles(hazard, time);
+    updateHazardTension(hazard, delta);
+    updateQixForm(hazard, time);
     if (time - hazard.lastTrailAt > 0.07) {
       hazard.trailPoints.push(position.clone());
       if (hazard.trailPoints.length > 17) hazard.trailPoints.shift();
@@ -863,7 +622,7 @@ function updateQix(delta, time) {
 
 function bounceOffSolidVolumes(hazard) {
   const point = hazard.core.position;
-  const radius = hazard.collisionRadius;
+  const radius = hazard.solidRadius;
   for (let pass = 0; pass < 2; pass += 1) {
     solidVolumes.forEach(function (volume) {
       if (!sphereTouchesBounds(point, radius, volume)) return;
@@ -897,36 +656,6 @@ function bounceOffSolidVolumes(hazard) {
       if (intoWall < 0) hazard.velocity.addScaledVector(normal, -2 * intoWall);
     });
   }
-}
-
-function bounceHazardFromVolume(hazard, volume) {
-  const point = hazard.core.position;
-  const inside = point.x >= volume.minX && point.x <= volume.maxX &&
-    point.y >= volume.minY && point.y <= volume.maxY &&
-    point.z >= volume.minZ && point.z <= volume.maxZ;
-  const closest = new THREE.Vector3(
-    THREE.MathUtils.clamp(point.x, volume.minX, volume.maxX),
-    THREE.MathUtils.clamp(point.y, volume.minY, volume.maxY),
-    THREE.MathUtils.clamp(point.z, volume.minZ, volume.maxZ)
-  );
-  let normal = point.clone().sub(closest);
-  if (inside || normal.lengthSq() < 0.000001) {
-    const faces = [
-      { axis: "x", distance: Math.abs(point.x - volume.minX), direction: -1 },
-      { axis: "x", distance: Math.abs(volume.maxX - point.x), direction: 1 },
-      { axis: "y", distance: Math.abs(point.y - volume.minY), direction: -1 },
-      { axis: "y", distance: Math.abs(volume.maxY - point.y), direction: 1 },
-      { axis: "z", distance: Math.abs(point.z - volume.minZ), direction: -1 },
-      { axis: "z", distance: Math.abs(volume.maxZ - point.z), direction: 1 }
-    ];
-    faces.sort(function (a, b) { return a.distance - b.distance; });
-    normal.set(0, 0, 0);
-    normal[faces[0].axis] = faces[0].direction;
-  }
-  normal.normalize();
-  const intoWall = hazard.velocity.dot(normal);
-  if (intoWall < 0) hazard.velocity.addScaledVector(normal, -2 * intoWall);
-  point.addScaledVector(normal, 0.08);
 }
 
 function boxBounds(boxAnchor, dimensions) {
@@ -967,213 +696,146 @@ function closestPointOnBounds(point, bounds) {
   return closest;
 }
 
-function segmentTouchesBounds(start, end, radius, bounds) {
-  const min = { x: bounds.minX - radius, y: bounds.minY - radius, z: bounds.minZ - radius };
-  const max = { x: bounds.maxX + radius, y: bounds.maxY + radius, z: bounds.maxZ + radius };
-  const direction = end.clone().sub(start);
-  let entry = 0;
-  let exit = 1;
-  for (const axis of ["x", "y", "z"]) {
-    if (Math.abs(direction[axis]) < 0.000001) {
-      if (start[axis] < min[axis] || start[axis] > max[axis]) return false;
-      continue;
-    }
-    let near = (min[axis] - start[axis]) / direction[axis];
-    let far = (max[axis] - start[axis]) / direction[axis];
-    if (near > far) [near, far] = [far, near];
-    entry = Math.max(entry, near);
-    exit = Math.min(exit, far);
-    if (entry > exit) return false;
-  }
-  return true;
-}
+function segmentDistanceSquared(startA, endA, startB, endB) {
+  const directionA = endA.clone().sub(startA);
+  const directionB = endB.clone().sub(startB);
+  const offset = startA.clone().sub(startB);
+  const lengthA = directionA.lengthSq();
+  const lengthB = directionB.lengthSq();
+  const epsilon = 0.000001;
+  let amountA = 0;
+  let amountB = 0;
 
-function hazardTouchesBounds(hazard, bounds) {
-  if (!sphereTouchesBounds(hazard.core.position, hazard.barrierRadius, bounds)) return false;
-  if (sphereTouchesBounds(hazard.core.position, hazard.collisionRadius, bounds)) return true;
-  return hazard.tentacles.some(function (tentacle) {
-    for (let index = 0; index < tentacle.points.length - 1; index += 1) {
-      const radius = 0.075 * (1 - index / QIX_TENTACLE_SEGMENTS) + 0.018;
-      if (segmentTouchesBounds(tentacle.points[index], tentacle.points[index + 1], radius, bounds)) return true;
-    }
-    return false;
-  });
-}
-
-function qixInside(bounds) {
-  return qix.some(function (hazard) { return hazardTouchesBounds(hazard, bounds); });
-}
-
-function cutFromCorners(startCorner, endCorner) {
-  const axes = ["x", "y", "z"];
-  const runAxes = axes.filter(function (axis) { return startCorner[axis] !== endCorner[axis]; });
-  if (runAxes.length !== 1) return null;
-  const runAxis = runAxes[0];
-  if (![0, GRID].includes(startCorner[runAxis]) ||
-      endCorner[runAxis] < 0 || endCorner[runAxis] > GRID) return null;
-  const runMin = Math.min(startCorner[runAxis], endCorner[runAxis]);
-  const runMax = Math.max(startCorner[runAxis], endCorner[runAxis]);
-  if (runMax - runMin < 1) return null;
-
-  const fixedAxes = axes.filter(function (axis) { return axis !== runAxis; });
-  if (fixedAxes.some(function (axis) { return startCorner[axis] !== endCorner[axis]; })) return null;
-  const boundaryAxis = fixedAxes.find(function (axis) { return startCorner[axis] === 0 || startCorner[axis] === GRID; });
-  const sliceAxis = fixedAxes.find(function (axis) { return axis !== boundaryAxis; });
-  if (boundaryAxis !== "z" || !sliceAxis || startCorner[sliceAxis] < 1 || startCorner[sliceAxis] >= GRID) return null;
-
-  const slice = startCorner[sliceAxis];
-  const indices = [];
-  for (let z = 0; z < GRID; z += 1) {
-    for (let y = 0; y < GRID; y += 1) {
-      for (let x = 0; x < GRID; x += 1) {
-        const cell = { x: x, y: y, z: z };
-        if (cell[sliceAxis] === slice && cell[runAxis] >= runMin && cell[runAxis] < runMax) {
-          indices.push(indexOfCell(x, y, z));
-        }
+  if (lengthA <= epsilon && lengthB <= epsilon) return startA.distanceToSquared(startB);
+  if (lengthA <= epsilon) {
+    amountB = THREE.MathUtils.clamp(directionB.dot(offset) / lengthB, 0, 1);
+  } else {
+    const projectionA = directionA.dot(offset);
+    if (lengthB <= epsilon) {
+      amountA = THREE.MathUtils.clamp(-projectionA / lengthA, 0, 1);
+    } else {
+      const cross = directionA.dot(directionB);
+      const projectionB = directionB.dot(offset);
+      const denominator = lengthA * lengthB - cross * cross;
+      if (denominator > epsilon) amountA = THREE.MathUtils.clamp((cross * projectionB - projectionA * lengthB) / denominator, 0, 1);
+      amountB = (cross * amountA + projectionB) / lengthB;
+      if (amountB < 0) {
+        amountB = 0;
+        amountA = THREE.MathUtils.clamp(-projectionA / lengthA, 0, 1);
+      } else if (amountB > 1) {
+        amountB = 1;
+        amountA = THREE.MathUtils.clamp((cross - projectionA) / lengthA, 0, 1);
       }
     }
   }
 
-  const bounds = {
-    minX: -GRID / 2,
-    minY: -GRID / 2,
-    minZ: -GRID / 2,
-    maxX: GRID / 2,
-    maxY: GRID / 2,
-    maxZ: GRID / 2
-  };
-  bounds["min" + runAxis.toUpperCase()] = runMin - GRID / 2;
-  bounds["max" + runAxis.toUpperCase()] = runMax - GRID / 2;
-  bounds["min" + sliceAxis.toUpperCase()] = slice - GRID / 2;
-  bounds["max" + sliceAxis.toUpperCase()] = slice + 1 - GRID / 2;
-  return {
-    runAxis: runAxis,
-    sliceAxis: sliceAxis,
-    boundaryAxis: boundaryAxis,
-    indices: indices,
-    bounds: bounds,
-    center: new THREE.Vector3(
-      (bounds.minX + bounds.maxX) / 2,
-      (bounds.minY + bounds.maxY) / 2,
-      (bounds.minZ + bounds.maxZ) / 2
-    ),
-    complete: endCorner[runAxis] === GRID - startCorner[runAxis],
-    startCorner: { ...startCorner },
-    endCorner: { ...endCorner }
-  };
+  const closestA = startA.clone().addScaledVector(directionA, amountA);
+  const closestB = startB.clone().addScaledVector(directionB, amountB);
+  return closestA.distanceToSquared(closestB);
+}
+
+function boxWireframeEdges(bounds) {
+  const corners = [
+    new THREE.Vector3(bounds.minX, bounds.minY, bounds.minZ),
+    new THREE.Vector3(bounds.maxX, bounds.minY, bounds.minZ),
+    new THREE.Vector3(bounds.minX, bounds.maxY, bounds.minZ),
+    new THREE.Vector3(bounds.maxX, bounds.maxY, bounds.minZ),
+    new THREE.Vector3(bounds.minX, bounds.minY, bounds.maxZ),
+    new THREE.Vector3(bounds.maxX, bounds.minY, bounds.maxZ),
+    new THREE.Vector3(bounds.minX, bounds.maxY, bounds.maxZ),
+    new THREE.Vector3(bounds.maxX, bounds.maxY, bounds.maxZ)
+  ];
+  return [[0, 1], [2, 3], [4, 5], [6, 7], [0, 2], [1, 3], [4, 6], [5, 7], [0, 4], [1, 5], [2, 6], [3, 7]]
+    .map(function (pair) { return { start: corners[pair[0]], end: corners[pair[1]] }; });
+}
+
+function hazardTouchesDraft(hazard, bounds) {
+  const edges = boxWireframeEdges(bounds);
+  const bodyRadiusSquared = hazard.collisionRadius * hazard.collisionRadius;
+  if (edges.some(function (edge) {
+    return segmentDistanceSquared(hazard.core.position, hazard.core.position, edge.start, edge.end) <= bodyRadiusSquared;
+  })) return true;
+  const lineRadiusSquared = 0.07 * 0.07;
+  return hazard.formSegments.some(function (segment) {
+    return edges.some(function (edge) {
+      return segmentDistanceSquared(segment.start, segment.end, edge.start, edge.end) <= lineRadiusSquared;
+    });
+  });
+}
+
+function qixTouchesDraft(bounds) {
+  return qix.some(function (hazard) { return hazardTouchesDraft(hazard, bounds); });
+}
+
+function countUnclaimedCells(boxAnchor, dimensions) {
+  let count = 0;
+  for (let z = boxAnchor.z; z < boxAnchor.z + dimensions.z; z += 1) {
+    for (let y = boxAnchor.y; y < boxAnchor.y + dimensions.y; y += 1) {
+      for (let x = boxAnchor.x; x < boxAnchor.x + dimensions.x; x += 1) {
+        if (owners[indexOfCell(x, y, z)] === -1) count += 1;
+      }
+    }
+  }
+  return count;
+}
+
+function boxIsUnclaimed(boxAnchor, dimensions) {
+  const volume = dimensions.x * dimensions.y * dimensions.z;
+  return countUnclaimedCells(boxAnchor, dimensions) === volume;
+}
+
+function getRegionIndices(boxAnchor, dimensions) {
+  const indices = [];
+  for (let z = boxAnchor.z; z < boxAnchor.z + dimensions.z; z += 1) {
+    for (let y = boxAnchor.y; y < boxAnchor.y + dimensions.y; y += 1) {
+      for (let x = boxAnchor.x; x < boxAnchor.x + dimensions.x; x += 1) {
+        indices.push(indexOfCell(x, y, z));
+      }
+    }
+  }
+  return indices;
 }
 
 function syncCaptureGeometry() {
   if (!capture) return;
-  capture.center.set(
-    (capture.bounds.minX + capture.bounds.maxX) / 2,
-    (capture.bounds.minY + capture.bounds.maxY) / 2,
-    (capture.bounds.minZ + capture.bounds.maxZ) / 2
-  );
-  const size = new THREE.Vector3(
-    capture.bounds.maxX - capture.bounds.minX,
-    capture.bounds.maxY - capture.bounds.minY,
-    capture.bounds.maxZ - capture.bounds.minZ
-  );
-  captureSheet.scale.copy(size);
-  captureSheet.position.copy(capture.center);
-  captureEdges.scale.copy(size.clone().multiplyScalar(1.025));
+  capture.anchor = { x: anchor.x, y: anchor.y, z: anchor.z };
+  capture.dimensions = { x: boxSize.x, y: boxSize.y, z: boxSize.z };
+  capture.indices = getRegionIndices(anchor, boxSize);
+  capture.bounds = boxBounds(anchor, boxSize);
+  capture.center = selectedWorldCenter();
+  captureEdges.scale.set(boxSize.x * 1.035, boxSize.y * 1.035, boxSize.z * 1.035);
   captureEdges.position.copy(capture.center);
 }
 
-function beginCapture(cut) {
-  if (!gameStarted || gameFinished || capture || !cut) return false;
-  if (!cut.indices.some(function (index) { return owners[index] === -1; })) {
-    showMessage("That sheet is already sealed. Choose another open cross-section.", true);
+function beginCapture() {
+  if (!gameStarted || gameFinished || capture) return false;
+  if (!boxIsUnclaimed(anchor, boxSize)) {
+    showMessage("Boxes cannot overlap. Drag into open territory.", true);
     return false;
   }
-  capture = { ...cut, lastMovedAt: performance.now() / 1000 };
-  const color = PLAYER_COLORS[currentPlayerIndex].number;
-  captureEdges.material.color.setHex(color);
-  captureSheet.material.color.setHex(color);
+  capture = {
+    anchor: { x: anchor.x, y: anchor.y, z: anchor.z },
+    dimensions: { x: boxSize.x, y: boxSize.y, z: boxSize.z },
+    indices: getRegionIndices(anchor, boxSize),
+    bounds: boxBounds(anchor, boxSize),
+    center: selectedWorldCenter(),
+    startCorner: pointerDown && pointerDown.mode === "draw" ? { ...pointerDown.startCorner } : null
+  };
+  captureEdges.material.color.setHex(PLAYER_COLORS[currentPlayerIndex].number);
   captureEdges.visible = true;
-  captureSheet.visible = true;
   syncCaptureGeometry();
-  if (qixInside(capture.bounds)) {
+  if (qixTouchesDraft(capture.bounds)) {
     takeQixHit();
     return false;
   }
-  showMessage("Live Stix sheet. Keep moving across the face, then release at the opposite boundary to seal it.", false);
+  showMessage("Keep holding and drag the box outward. Release the left mouse button to claim it.", false);
   return true;
 }
 
 function cancelCapture() {
   capture = null;
   if (captureEdges) captureEdges.visible = false;
-  if (captureSheet) captureSheet.visible = false;
   updateSelection();
-}
-
-function cellIndexAtWorld(position) {
-  const x = Math.floor(position.x + GRID / 2);
-  const y = Math.floor(position.y + GRID / 2);
-  const z = Math.floor(position.z + GRID / 2);
-  if (x < 0 || y < 0 || z < 0 || x >= GRID || y >= GRID || z >= GRID) return -1;
-  return indexOfCell(x, y, z);
-}
-
-function isClaimedAtWorld(position) {
-  const index = cellIndexAtWorld(position);
-  return index >= 0 && owners[index] !== -1;
-}
-
-function openTerritoryComponents() {
-  const visited = new Uint8Array(owners.length);
-  const components = [];
-  const qixCells = new Set(qix.map(function (hazard) { return cellIndexAtWorld(hazard.core.position); }).filter(function (index) { return index >= 0; }));
-  for (let seed = 0; seed < owners.length; seed += 1) {
-    if (owners[seed] !== -1 || visited[seed]) continue;
-    const queue = [seed];
-    const cells = [];
-    let containsQix = false;
-    visited[seed] = 1;
-    for (let head = 0; head < queue.length; head += 1) {
-      const index = queue[head];
-      cells.push(index);
-      if (qixCells.has(index)) containsQix = true;
-      const z = Math.floor(index / (GRID * GRID));
-      const remainder = index - z * GRID * GRID;
-      const y = Math.floor(remainder / GRID);
-      const x = remainder % GRID;
-      const neighbors = [];
-      if (x > 0) neighbors.push(index - 1);
-      if (x + 1 < GRID) neighbors.push(index + 1);
-      if (y > 0) neighbors.push(index - GRID);
-      if (y + 1 < GRID) neighbors.push(index + GRID);
-      if (z > 0) neighbors.push(index - GRID * GRID);
-      if (z + 1 < GRID) neighbors.push(index + GRID * GRID);
-      neighbors.forEach(function (neighbor) {
-        if (owners[neighbor] !== -1 || visited[neighbor]) return;
-        visited[neighbor] = 1;
-        queue.push(neighbor);
-      });
-    }
-    components.push({ cells: cells, containsQix: containsQix });
-  }
-  return components;
-}
-
-function reflectFromClaimedCells(previousPosition, hazard) {
-  if (!isClaimedAtWorld(hazard.core.position)) return;
-  const current = hazard.core.position.clone();
-  const axes = ["x", "y", "z"].sort(function (a, b) {
-    return Math.abs(hazard.velocity[b]) - Math.abs(hazard.velocity[a]);
-  });
-  for (const axis of axes) {
-    const candidate = current.clone();
-    candidate[axis] = previousPosition[axis];
-    if (isClaimedAtWorld(candidate)) continue;
-    hazard.core.position.copy(candidate);
-    hazard.velocity[axis] *= -1;
-    return;
-  }
-  hazard.core.position.copy(previousPosition);
-  hazard.velocity.negate();
 }
 
 function addCompletedVolume(completed, color, ownerIndex) {
@@ -1188,7 +850,7 @@ function addCompletedVolume(completed, color, ownerIndex) {
       roughness: 0.34,
       metalness: 0.08,
       transparent: true,
-      opacity: 0.28,
+      opacity: 0.52,
       depthWrite: false,
       side: THREE.DoubleSide
     })
@@ -1201,7 +863,7 @@ function addCompletedVolume(completed, color, ownerIndex) {
     new THREE.LineBasicMaterial({
       color: color,
       transparent: true,
-      opacity: 0.84,
+      opacity: 0.96,
       depthWrite: false,
       depthTest: false,
       toneMapped: false
@@ -1217,10 +879,7 @@ function addCompletedVolume(completed, color, ownerIndex) {
     indices: completed.indices.slice(),
     fill: fill,
     edges: edges,
-    baseColor: color,
-    zapColor: color,
-    zapStarted: false,
-    popAt: 0
+    baseColor: color
   };
 }
 
@@ -1233,180 +892,40 @@ function clearCompletedVolumes() {
     if (Array.isArray(object.material)) object.material.forEach(function (material) { material.dispose(); });
     else if (object.material) object.material.dispose();
   }
-  shockwaves.forEach(function (effect) {
-    scene.remove(effect.mesh);
-    effect.mesh.geometry.dispose();
-    effect.mesh.material.dispose();
-  });
-  shockwaves = [];
-}
-
-function createCubeShockwave(volume, hazard, time) {
-  const candidates = [hazard.core.position.clone()];
-  hazard.tentacles.forEach(function (tentacle) {
-    tentacle.points.forEach(function (point) { candidates.push(point.clone()); });
-  });
-  let origin = candidates[0];
-  let surface = closestPointOnBounds(origin, volume);
-  let nearestDistance = origin.distanceToSquared(surface);
-  candidates.slice(1).forEach(function (candidate) {
-    const candidateSurface = closestPointOnBounds(candidate, volume);
-    const distance = candidate.distanceToSquared(candidateSurface);
-    if (distance < nearestDistance) {
-      origin = candidate;
-      surface = candidateSurface;
-      nearestDistance = distance;
-    }
-  });
-
-  const corners = [];
-  [volume.minX, volume.maxX].forEach(function (x) {
-    [volume.minY, volume.maxY].forEach(function (y) {
-      [volume.minZ, volume.maxZ].forEach(function (z) { corners.push(new THREE.Vector3(x, y, z)); });
-    });
-  });
-  const maxRadius = Math.max.apply(null, corners.map(function (corner) { return corner.distanceTo(surface); })) + 0.16;
-  const duration = Math.max(0.28, maxRadius / 12);
-  const mesh = new THREE.Mesh(
-    new THREE.SphereGeometry(1, 24, 16),
-    new THREE.MeshBasicMaterial({
-      color: hazard.color,
-      wireframe: true,
-      transparent: true,
-      opacity: 0.92,
-      depthWrite: false,
-      toneMapped: false,
-      blending: THREE.AdditiveBlending
-    })
-  );
-  mesh.position.copy(surface);
-  mesh.scale.setScalar(0.08);
-  mesh.renderOrder = 10;
-  scene.add(mesh);
-  shockwaves.push({ mesh: mesh, volume: volume, startedAt: time, duration: duration, maxRadius: maxRadius });
-  volume.zapStarted = true;
-  volume.zapStartedAt = time;
-  volume.zapColor = hazard.color;
-  volume.popAt = time + duration;
-  playShockwaveSound();
-}
-
-function disposeShockwave(effect) {
-  scene.remove(effect.mesh);
-  effect.mesh.geometry.dispose();
-  effect.mesh.material.dispose();
-}
-
-function popCompletedCube(volume) {
-  const volumeIndex = solidVolumes.indexOf(volume);
-  if (volumeIndex < 0) return;
-  solidVolumes.splice(volumeIndex, 1);
-  const player = players[volume.ownerIndex];
-  let releasedCells = 0;
-  volume.indices.forEach(function (index) {
-    if (owners[index] === volume.ownerIndex) {
-      owners[index] = -1;
-      releasedCells += 1;
-    }
-  });
-  if (player) {
-    player.claimedCells = Math.max(0, player.claimedCells - releasedCells);
-    player.boxes = Math.max(0, player.boxes - 1);
-  }
-  solidVolumeGroup.remove(volume.fill, volume.edges);
-  [volume.fill, volume.edges].forEach(function (object) {
-    object.geometry.dispose();
-    object.material.dispose();
-  });
-  shockwaves = shockwaves.filter(function (effect) {
-    if (effect.volume !== volume) return true;
-    disposeShockwave(effect);
-    return false;
-  });
-  refreshCellColors();
-  updateScoreboard();
-  updateSelection();
-  if (gameFinished) {
-    if (!solidVolumes.some(function (entry) { return entry.zapStarted; })) renderMatchResults();
-    return;
-  }
-  if (gameStarted && !gameFinished && player) {
-    showMessage(player.name + "'s glass cube popped. Its territory is open again.", true);
-    if (playerCount === 1 && !player.alive) {
-      endMatch("The Qubix popped your cube. All three lives are gone.");
-    } else if (playerCount > 1) {
-      const survivors = players.filter(function (entry) { return entry.alive; });
-      if (survivors.length <= 1) {
-        endMatch(survivors.length === 1 ? survivors[0].name + " is the last player standing." : "All players have been eliminated.");
-      } else if (!player.alive && currentPlayerIndex === player.id) {
-        endTurn("hit");
-      }
-    }
-  }
-}
-
-function updateCubeEffects(time) {
-  const finished = [];
-  solidVolumes.forEach(function (volume) {
-    if (!volume.zapStarted) return;
-    const remaining = Math.max(0, volume.popAt - time);
-    const progress = THREE.MathUtils.clamp((time - volume.zapStartedAt) / Math.max(0.001, volume.popAt - volume.zapStartedAt), 0, 1);
-    const pulse = 0.58 + Math.sin(time * (18 + progress * 72)) * 0.22;
-    volume.fill.material.emissive.setHex(volume.zapColor);
-    volume.fill.material.emissiveIntensity = 0.35 + progress * 1.7 + pulse * 0.7;
-    volume.fill.material.opacity = 0.28 + pulse * 0.16;
-    volume.edges.material.color.setHex(volume.zapColor).lerp(new THREE.Color(0xffffff), pulse * 0.72);
-    volume.edges.material.opacity = 0.84 + pulse * 0.16;
-    const effect = shockwaves.find(function (entry) { return entry.volume === volume; });
-    if (effect) {
-      const progress = THREE.MathUtils.clamp((time - effect.startedAt) / effect.duration, 0, 1);
-      effect.mesh.scale.setScalar(0.08 + effect.maxRadius * progress);
-      effect.mesh.material.opacity = 0.92 * (1 - progress * 0.72);
-    }
-    if (remaining <= 0) finished.push(volume);
-  });
-  finished.forEach(popCompletedCube);
-  shockwaves = shockwaves.filter(function (effect) {
-    if (time < effect.startedAt + effect.duration) return true;
-    disposeShockwave(effect);
-    return false;
-  });
 }
 
 function finishCapture() {
   if (!capture || gameFinished) return;
-  if (qixInside(capture.bounds)) {
+  if (qixTouchesDraft(capture.bounds)) {
     takeQixHit();
     return;
   }
   const completed = capture;
   const player = currentPlayer();
-  const newSheetCells = completed.indices.filter(function (index) { return owners[index] === -1; });
-  if (!newSheetCells.length) {
+  const newlyClaimed = completed.indices.filter(function (index) { return owners[index] === -1; }).length;
+  if (newlyClaimed !== completed.indices.length) {
     cancelCapture();
-    showMessage("That sheet is already claimed. Choose another open cross-section.", true);
+    showMessage("A completed cube blocks that space. Draw through open territory.", true);
     return;
   }
-  newSheetCells.forEach(function (index) { owners[index] = currentPlayerIndex; });
-  let enclosedCells = 0;
-  openTerritoryComponents().forEach(function (component) {
-    if (component.containsQix) return;
-    component.cells.forEach(function (index) { owners[index] = currentPlayerIndex; });
-    enclosedCells += component.cells.length;
-  });
+  completed.indices.forEach(function (index) { owners[index] = currentPlayerIndex; });
+  solidVolumes.push(addCompletedVolume(completed, PLAYER_COLORS[currentPlayerIndex].number, currentPlayerIndex));
   qix.forEach(function (hazard) {
     hazard.trailPoints = [hazard.core.position.clone()];
     hazard.trail.geometry.dispose();
     hazard.trail.geometry = new THREE.BufferGeometry().setFromPoints(hazard.trailPoints);
   });
-  const newlyClaimed = newSheetCells.length + enclosedCells;
   player.claimedCells += newlyClaimed;
-  player.cuts += 1;
+  player.boxes += 1;
   const territoryPoints = newlyClaimed / owners.length * 100;
   refreshCellColors();
   cancelCapture();
   updateScoreboard();
-  showMessage(player.name + " sealed a Stix sheet and claimed " + territoryPoints.toFixed(1) + "% of the arena.", false);
+  showMessage(
+    player.name + " sealed a permanent cube and claimed " + (newlyClaimed / completed.indices.length * 100).toFixed(0) + "% of it. +" +
+    territoryPoints.toFixed(1) + " territory points and +1 cube point.",
+    false
+  );
   if (player.claimedCells / owners.length >= 0.75) {
     endMatch(player.name + " claimed 75% of the arena and cleared the board.");
     return;
@@ -1419,33 +938,11 @@ function finishCapture() {
 }
 
 function playerPointTotal(player) {
-  return player.cuts + player.claimedCells / owners.length * 100;
+  return player.boxes + player.claimedCells / owners.length * 100;
 }
 
-function takeCommittedHit(volume, hazard, time) {
-  if (volume.zapStarted || !gameStarted || gameFinished) return;
-  const player = players[volume.ownerIndex];
-  if (!player) return;
-  const wasAlive = player.alive;
-  if (wasAlive) player.lives = Math.max(0, player.lives - 1);
-  if (player.lives === 0 && player.alive) {
-    player.alive = false;
-    if (currentPlayerIndex === player.id && capture) {
-      if (pointerDown && pointerDown.mode === "draw") pointerDown.failed = true;
-      cancelCapture();
-    }
-  }
-  updateScoreboard();
-  const lifeMessage = !wasAlive
-    ? player.name + " is already out."
-    : player.alive ? "Life lost: " + player.lives + " left." : "Last life lost. " + player.name + " is out.";
-  showMessage("A Qix hazard reached " + player.name + "'s claimed territory. " + lifeMessage, true);
-  createCubeShockwave(volume, hazard, time);
-  bounceHazardFromVolume(hazard, volume);
-}
-
-function takeQixHit(collisionType) {
-  if ((!capture && collisionType !== "sparx") || gameFinished) return;
+function takeQixHit() {
+  if (!capture || gameFinished) return;
   const player = currentPlayer();
   if (pointerDown && pointerDown.mode === "draw") pointerDown.failed = true;
   cancelCapture();
@@ -1453,12 +950,7 @@ function takeQixHit(collisionType) {
   if (player.lives === 0) player.alive = false;
   refreshCellColors();
   updateScoreboard();
-  const collision = collisionType === "fuse"
-    ? "The fuse caught the unfinished Stix sheet"
-    : collisionType === "sparx"
-      ? "A Sparx caught the perimeter marker"
-      : "A Qix touched the live Stix sheet";
-  showMessage(collision + ". Draft lost, no territory. Life lost: " + player.lives + " left.", true);
+  showMessage("A Qix touched the live cube draft. Draft lost, no points. Life lost: " + player.lives + " left.", true);
   if (playerCount === 1) {
     if (player.lives === 0) endMatch("All three lives are gone. Your run is over.");
     else resetTurnClock();
@@ -1504,7 +996,7 @@ function endTurn(reason) {
   updateRoundLabel();
   updateSelection();
   let turnMessage = "Turn passed.";
-  if (reason === "hit") turnMessage = "A hazard ended the turn.";
+  if (reason === "hit") turnMessage = "A Qix hit ended the turn.";
   if (reason === "capture") turnMessage = "Box sealed.";
   if (reason === "timeout") turnMessage = "Time expired.";
   showMessage(turnMessage + " " + currentPlayer().name + " is up for round " + roundNumber + ".", false);
@@ -1522,7 +1014,7 @@ function passTurn(fromTimer) {
     showMessage(fromTimer ? "Time. Your next solo attempt is ready." : "Attempt passed. Your next solo attempt is ready.", false);
     return;
   }
-  if (cancelled) showMessage("Unfinished Stix sheet canceled. No life lost.", false);
+  if (cancelled) showMessage("Unfinished box canceled. No life lost.", false);
   endTurn(fromTimer ? "timeout" : "pass");
 }
 
@@ -1532,7 +1024,7 @@ function renderMatchResults() {
   const winners = players.filter(function (player) { return playerPointTotal(player) === highest; });
   const winnerNames = winners.map(function (player) { return player.name; });
   resultTitle.textContent = winnerNames.length === 1 ? winnerNames[0] + " wins!" : "It's a tie!";
-  resultDescription.textContent = reason + " Score combines claimed territory with one point per sealed Stix sheet. The highest score wins, even if that player was eliminated earlier.";
+  resultDescription.textContent = reason + " Points combine each player's percentage of claimed volume with one point per successful box. The highest score wins, even if that player was eliminated earlier.";
   document.querySelector("#result-eyebrow").textContent = playerCount === 1 ? "RUN COMPLETE" : "MATCH COMPLETE · ROUND " + roundNumber;
   finalScores.replaceChildren();
   players.slice().sort(function (a, b) { return playerPointTotal(b) - playerPointTotal(a); }).forEach(function (player) {
@@ -1543,7 +1035,7 @@ function renderMatchResults() {
     label.textContent = player.name + (player.alive ? " · still in" : " · eliminated");
     const score = document.createElement("strong");
     const territoryPercent = player.claimedCells / owners.length * 100;
-    score.textContent = playerPointTotal(player).toFixed(1) + " points · " + territoryPercent.toFixed(1) + "% · " + player.cuts + " sheets";
+    score.textContent = playerPointTotal(player).toFixed(1) + " points · " + territoryPercent.toFixed(1) + "% · " + player.boxes + " boxes";
     row.append(label, score);
     finalScores.append(row);
   });
@@ -1583,7 +1075,7 @@ function updateScoreboard() {
     name.textContent = player.name;
     const score = document.createElement("span");
     score.className = "player-score";
-    score.textContent = playerPointTotal(player).toFixed(1) + " points · " + player.cuts + " sheets";
+    score.textContent = playerPointTotal(player).toFixed(1) + " points · " + player.boxes + " boxes";
     const territory = document.createElement("span");
     territory.className = "player-territory";
     territory.textContent = (player.claimedCells / owners.length * 100).toFixed(1) + "% territory";
@@ -1616,6 +1108,8 @@ function findGridCornerAt(clientX, clientY, maxDistance, validStartsOnly) {
   const rect = canvas.getBoundingClientRect();
   let nearest = null;
   let nearestDistance = Infinity;
+  let nearestDepth = Infinity;
+  const depthTieTolerance = 100;
   gridCornerCoords.forEach(function (corner) {
     if (validStartsOnly && !isValidStartCorner(corner)) return;
     const projected = worldCorner(corner).project(camera);
@@ -1625,8 +1119,10 @@ function findGridCornerAt(clientX, clientY, maxDistance, validStartsOnly) {
     const dx = x - clientX;
     const dy = y - clientY;
     const distance = dx * dx + dy * dy;
-    if (distance < nearestDistance) {
+    if (distance + depthTieTolerance < nearestDistance ||
+        (Math.abs(distance - nearestDistance) <= depthTieTolerance && projected.z < nearestDepth)) {
       nearestDistance = distance;
+      nearestDepth = projected.z;
       nearest = corner;
     }
   });
@@ -1635,43 +1131,201 @@ function findGridCornerAt(clientX, clientY, maxDistance, validStartsOnly) {
     : null;
 }
 
+function boxOptionsFromStartCorner(corner) {
+  const options = [];
+  [-1, 1].forEach(function (xDirection) {
+    [-1, 1].forEach(function (yDirection) {
+      [-1, 1].forEach(function (zDirection) {
+        const boxAnchor = {
+          x: corner.x + (xDirection < 0 ? -MIN_BOX_AXIS : 0),
+          y: corner.y + (yDirection < 0 ? -MIN_BOX_AXIS : 0),
+          z: corner.z + (zDirection < 0 ? -MIN_BOX_AXIS : 0)
+        };
+        const dimensions = { x: MIN_BOX_AXIS, y: MIN_BOX_AXIS, z: MIN_BOX_AXIS };
+        const inArena = ["x", "y", "z"].every(function (axis) {
+          return boxAnchor[axis] >= 0 && boxAnchor[axis] + dimensions[axis] <= GRID;
+        });
+        if (inArena && boxIsUnclaimed(boxAnchor, dimensions)) {
+          options.push({ anchor: boxAnchor, dimensions: dimensions });
+        }
+      });
+    });
+  });
+  return options;
+}
+
 function isArenaBoundaryCorner(corner) {
   return corner.x === 0 || corner.x === GRID ||
     corner.y === 0 || corner.y === GRID ||
     corner.z === 0 || corner.z === GRID;
 }
 
-function isValidStartCorner(corner) {
-  if (!isArenaBoundaryCorner(corner)) return false;
-  for (const axis of ["x", "y", "z"]) {
-    if (corner[axis] !== 0 && corner[axis] !== GRID) continue;
-    const endpoint = { ...corner, [axis]: GRID - corner[axis] };
-    const cut = cutFromCorners(corner, endpoint);
-    if (cut && cut.indices.some(function (index) { return owners[index] === -1; })) return true;
-  }
-  return false;
+function isCompletedBoxCorner(corner) {
+  return solidVolumes.some(function (volume) {
+    const min = {
+      x: volume.minX + GRID / 2,
+      y: volume.minY + GRID / 2,
+      z: volume.minZ + GRID / 2
+    };
+    const max = {
+      x: volume.maxX + GRID / 2,
+      y: volume.maxY + GRID / 2,
+      z: volume.maxZ + GRID / 2
+    };
+    return ["x", "y", "z"].every(function (axis) {
+      return corner[axis] === min[axis] || corner[axis] === max[axis];
+    });
+  });
 }
 
-function updateDrawPreview(endCorner) {
-  const cut = cutFromCorners(pointerDown.startCorner, endCorner);
-  if (!cut) {
-    pointerDown.invalidEnd = true;
-    if (capture) showMessage("Drag a straight sheet from one arena edge all the way to its opposite edge.", true);
+function isValidStartCorner(corner) {
+  const allowedOrigin = isArenaBoundaryCorner(corner) || isCompletedBoxCorner(corner);
+  return allowedOrigin && boxOptionsFromStartCorner(corner).length > 0;
+}
+
+function boxOptionsFromCorners(startCorner, endCorner) {
+  if (["x", "y", "z"].every(function (axis) { return startCorner[axis] === endCorner[axis]; })) {
+    return { options: [], candidates: [] };
+  }
+  const axisOptions = ["x", "y", "z"].map(function (axis) {
+    const delta = endCorner[axis] - startCorner[axis];
+    const size = Math.max(MIN_BOX_AXIS, Math.abs(delta));
+    let directions;
+    if (delta > 0) directions = [1];
+    else if (delta < 0) directions = [-1];
+    else directions = startCorner[axis] <= GRID - MIN_BOX_AXIS ? [1, -1] : [-1, 1];
+    return directions.map(function (direction) {
+      return {
+        anchor: direction > 0 ? startCorner[axis] : startCorner[axis] - size,
+        size: size
+      };
+    }).filter(function (option) {
+      return option.anchor >= 0 && option.anchor + option.size <= GRID;
+    });
+  });
+
+  const options = [];
+  const candidates = [];
+  axisOptions[0].forEach(function (x) {
+    axisOptions[1].forEach(function (y) {
+      axisOptions[2].forEach(function (z) {
+        const boxAnchor = { x: x.anchor, y: y.anchor, z: z.anchor };
+        const dimensions = { x: x.size, y: y.size, z: z.size };
+        const candidate = { anchor: boxAnchor, dimensions: dimensions };
+        candidates.push(candidate);
+        if (boxIsUnclaimed(boxAnchor, dimensions)) options.push(candidate);
+      });
+    });
+  });
+  return { options: options, candidates: candidates };
+}
+
+function buildClaimedPrefix() {
+  const size = GRID + 1;
+  const prefix = new Int32Array(size * size * size);
+  const prefixIndex = function (x, y, z) { return x + size * (y + size * z); };
+  for (let z = 1; z <= GRID; z += 1) {
+    for (let y = 1; y <= GRID; y += 1) {
+      for (let x = 1; x <= GRID; x += 1) {
+        const occupied = owners[indexOfCell(x - 1, y - 1, z - 1)] >= 0 ? 1 : 0;
+        prefix[prefixIndex(x, y, z)] = occupied +
+          prefix[prefixIndex(x - 1, y, z)] + prefix[prefixIndex(x, y - 1, z)] + prefix[prefixIndex(x, y, z - 1)] -
+          prefix[prefixIndex(x - 1, y - 1, z)] - prefix[prefixIndex(x - 1, y, z - 1)] - prefix[prefixIndex(x, y - 1, z - 1)] +
+          prefix[prefixIndex(x - 1, y - 1, z - 1)];
+      }
+    }
+  }
+  return { prefix: prefix, size: size, indexOf: prefixIndex };
+}
+
+function claimedCellsInBox(candidate, integral) {
+  const x0 = candidate.anchor.x;
+  const y0 = candidate.anchor.y;
+  const z0 = candidate.anchor.z;
+  const x1 = x0 + candidate.dimensions.x;
+  const y1 = y0 + candidate.dimensions.y;
+  const z1 = z0 + candidate.dimensions.z;
+  const p = integral.prefix;
+  const at = integral.indexOf;
+  return p[at(x1, y1, z1)] - p[at(x0, y1, z1)] - p[at(x1, y0, z1)] - p[at(x1, y1, z0)] +
+    p[at(x0, y0, z1)] + p[at(x0, y1, z0)] + p[at(x1, y0, z0)] - p[at(x0, y0, z0)];
+}
+
+function openSubBoxesFromStart(startCorner, candidates) {
+  const integral = buildClaimedPrefix();
+  const openBoxes = [];
+  candidates.forEach(function (candidate) {
+    const direction = {
+      x: candidate.anchor.x < startCorner.x ? -1 : 1,
+      y: candidate.anchor.y < startCorner.y ? -1 : 1,
+      z: candidate.anchor.z < startCorner.z ? -1 : 1
+    };
+    for (let z = candidate.dimensions.z; z >= MIN_BOX_AXIS; z -= 1) {
+      for (let y = candidate.dimensions.y; y >= MIN_BOX_AXIS; y -= 1) {
+        for (let x = candidate.dimensions.x; x >= MIN_BOX_AXIS; x -= 1) {
+          const dimensions = { x: x, y: y, z: z };
+          const anchor = {
+            x: direction.x < 0 ? startCorner.x - x : startCorner.x,
+            y: direction.y < 0 ? startCorner.y - y : startCorner.y,
+            z: direction.z < 0 ? startCorner.z - z : startCorner.z
+          };
+          if (["x", "y", "z"].some(function (axis) { return anchor[axis] < 0 || anchor[axis] + dimensions[axis] > GRID; })) continue;
+          const box = { anchor: anchor, dimensions: dimensions };
+          if (claimedCellsInBox(box, integral) === 0) openBoxes.push(box);
+        }
+      }
+    }
+  });
+  return openBoxes;
+}
+
+function chooseBoxOption(options, startCorner, endCorner, event) {
+  if (!event || !options.length) return options[0] || null;
+  const rect = canvas.getBoundingClientRect();
+  const start = worldCorner(startCorner).project(camera);
+  const end = worldCorner(endCorner).project(camera);
+  const targetX = rect.left + ((start.x + end.x) / 2 + 1) * rect.width / 2;
+  const targetY = rect.top + (1 - (start.y + end.y) / 2) * rect.height / 2;
+  return options.slice().sort(function (a, b) {
+    const centerFor = function (box) {
+      return new THREE.Vector3(
+        box.anchor.x + box.dimensions.x / 2 - GRID / 2,
+        box.anchor.y + box.dimensions.y / 2 - GRID / 2,
+        box.anchor.z + box.dimensions.z / 2 - GRID / 2
+      ).project(camera);
+    };
+    const aCenter = centerFor(a);
+    const bCenter = centerFor(b);
+    const aX = rect.left + (aCenter.x + 1) * rect.width / 2;
+    const aY = rect.top + (1 - aCenter.y) * rect.height / 2;
+    const bX = rect.left + (bCenter.x + 1) * rect.width / 2;
+    const bY = rect.top + (1 - bCenter.y) * rect.height / 2;
+    return (aX - targetX) ** 2 + (aY - targetY) ** 2 - ((bX - targetX) ** 2 + (bY - targetY) ** 2);
+  })[0];
+}
+
+function updateDrawPreview(endCorner, event) {
+  const result = boxOptionsFromCorners(pointerDown.startCorner, endCorner);
+  const options = result.options.length ? result.options : openSubBoxesFromStart(pointerDown.startCorner, result.candidates);
+  if (!options.length) {
+    pointerDown.invalidEnd = !capture;
+    if (capture) showMessage("A completed cube blocks further growth. Release to seal the open part of the draft.", true);
     return false;
   }
+
   pointerDown.invalidEnd = false;
-  if (!capture) return beginCapture(cut);
-  Object.assign(capture, cut, { lastMovedAt: performance.now() / 1000 });
-  captureEdges.material.color.setHex(PLAYER_COLORS[currentPlayerIndex].number);
-  captureSheet.material.color.setHex(PLAYER_COLORS[currentPlayerIndex].number);
+  const selected = chooseBoxOption(options, pointerDown.startCorner, endCorner, event);
+  anchor = selected.anchor;
+  boxSize = selected.dimensions;
+  updateSelection();
+  if (!capture) return beginCapture();
+
   syncCaptureGeometry();
-  if (qixInside(capture.bounds)) {
+  if (qixTouchesDraft(capture.bounds)) {
     takeQixHit();
     return false;
   }
-  showMessage(capture.complete
-    ? "The Stix sheet reached safe ground. Release to seal it."
-    : "The Stix sheet is growing through the open volume. Keep drawing to the far edge.", false);
+  showMessage("Live cube " + boxSize.x + "×" + boxSize.y + "×" + boxSize.z + " · release to seal the draft.", false);
   return true;
 }
 
@@ -1679,8 +1333,8 @@ function onPointerDown(event) {
   if (event.button !== 0) return;
   if (!gameStarted || gameFinished || capture) return;
   pointerMoved = false;
-  const nearbyGridCorner = findGridCornerAt(event.clientX, event.clientY, 25, false);
-  const startCorner = findGridCornerAt(event.clientX, event.clientY, 25, true);
+  const nearbyGridCorner = findGridCornerAt(event.clientX, event.clientY, 38, false);
+  const startCorner = findGridCornerAt(event.clientX, event.clientY, 38, true);
   if (startCorner) {
     canvas.setPointerCapture(event.pointerId);
     pointerDown = {
@@ -1694,11 +1348,11 @@ function onPointerDown(event) {
     hoveredCorner = null;
     updateSelection();
     canvas.style.cursor = "grabbing";
-    showMessage("Hold and drag from an open edge to its opposite edge to draw a Stix sheet.", false);
+    showMessage("Hold left click and drag outward from the grid corner. Release to claim the box.", false);
     return;
   }
   if (nearbyGridCorner) {
-    showMessage("Start at a highlighted arena edge corner, then draw straight across to the opposite edge.", true);
+    showMessage("Start from an arena boundary or an open corner of a completed box.", true);
     return;
   }
   canvas.setPointerCapture(event.pointerId);
@@ -1718,12 +1372,12 @@ function onPointerMove(event) {
 
   const dx = event.clientX - pointerDown.x;
   const dy = event.clientY - pointerDown.y;
-  if (Math.abs(dx) + Math.abs(dy) > 4) pointerMoved = true;
+  if (Math.abs(dx) + Math.abs(dy) > 2) pointerMoved = true;
   if (pointerDown.mode === "draw") {
     if (!pointerMoved || pointerDown.failed) return;
-    const endCorner = findGridCornerAt(event.clientX, event.clientY, 64);
+    const endCorner = findGridCornerAt(event.clientX, event.clientY, 100);
     if (!endCorner) return;
-    updateDrawPreview(endCorner);
+    updateDrawPreview(endCorner, event);
     return;
   }
   if (pointerMoved) {
@@ -1737,11 +1391,12 @@ function onPointerUp() {
   if (!pointerDown) return;
   const drawState = pointerDown;
   if (drawState.mode === "draw") {
-    if (capture && !drawState.failed && !drawState.invalidEnd && capture.complete) finishCapture();
-    else if (capture && !drawState.failed) {
-      takeQixHit("fuse");
+    if (capture && !drawState.failed && !drawState.invalidEnd) finishCapture();
+    else if (capture && drawState.invalidEnd) {
+      cancelCapture();
+      showMessage("Box canceled because it covered no unclaimed territory. No points or life lost.", true);
     } else if (!drawState.failed && !capture) {
-      showMessage("Choose a highlighted starting corner, then draw a full straight cut across the arena.", true);
+      showMessage("Drag from a valid corner. Each side must span at least one grid cell.", true);
     }
   }
   pointerDown = null;
@@ -1772,7 +1427,7 @@ function handleKeydown(event) {
   else if (key === "escape" && capture) {
     cancelCapture();
     if (pointerDown && pointerDown.mode === "draw") pointerDown.failed = true;
-    showMessage("Stix sheet canceled. No territory or life lost.", false);
+    showMessage("Box canceled. No points or life lost.", false);
   }
 }
 
@@ -1782,8 +1437,8 @@ function renderNameInputs() {
   roundSetting.hidden = gameMode !== "multiplayer";
   rosterLabel.textContent = gameMode === "solo" ? "Your callsign" : count + " human players · choose names";
   setupRules.textContent = gameMode === "solo"
-    ? "Solo Qix run · 3 lives · seal Stix sheets · claim 75% to clear the arena"
-    : "Local hot-seat · no bots · 3 lives each · 30 seconds per turn · highest territory score wins";
+    ? "Solo run · 3 lives · claim 75% to clear the arena"
+    : "Local hot-seat · no bots · 3 lives each · highest score wins";
   startButton.textContent = gameMode === "solo" ? "Start solo run" : "Start " + count + "-player match";
   nameFields.classList.toggle("solo-roster", gameMode === "solo");
   nameFields.replaceChildren();
@@ -1817,20 +1472,21 @@ function startGame() {
   roundNumber = 1;
   currentPlayerIndex = 0;
   actedThisRound = new Set();
+  boxSize = { x: MIN_BOX_AXIS, y: MIN_BOX_AXIS, z: MIN_BOX_AXIS };
+  anchor = { x: 0, y: 0, z: 0 };
   pointerDown = null;
   hoveredCorner = null;
   owners = new Int8Array(GRID * GRID * GRID).fill(-1);
   clearCompletedVolumes();
   solidVolumes = [];
   nextVolumeId = 1;
-  qix.forEach(function (hazard) { hazard.touchingVolumeIds.clear(); });
   const inputs = Array.from(nameFields.querySelectorAll("input"));
   players = inputs.map(function (input, index) {
     return {
       id: index,
       name: input.value.trim() || "Player " + (index + 1),
       claimedCells: 0,
-      cuts: 0,
+      boxes: 0,
       lives: 3,
       alive: true
     };
@@ -1848,7 +1504,7 @@ function startGame() {
   updateScoreboard();
   updateRoundLabel();
   updateClockLabel();
-  showMessage("Start at a highlighted boundary corner, draw a live sheet across the open 3D field, and seal it at the far edge.", false);
+  showMessage("Start at an outer grid corner or an open committed-cube corner. Drag to size a visible draft and release to seal it.", false);
 }
 
 function animate(timestamp) {
@@ -1856,8 +1512,6 @@ function animate(timestamp) {
   const delta = lastFrame ? Math.min(0.05, (timestamp - lastFrame) / 1000) : 0;
   lastFrame = timestamp;
   updateQix(delta, time);
-  updateSparx(time);
-  updateCubeEffects(time);
   if (gameStarted && !gameFinished) {
     turnRemaining -= delta;
     if (turnRemaining <= 0) {
@@ -1868,9 +1522,8 @@ function animate(timestamp) {
       updateClockLabel();
     }
     if (capture) {
-      if (pointerDown && pointerDown.mode === "draw" && time - capture.lastMovedAt >= 2.5) {
-        takeQixHit("fuse");
-      } else if (qixInside(capture.bounds)) {
+      capture.bounds = boxBounds(anchor, boxSize);
+      if (qixTouchesDraft(capture.bounds)) {
         takeQixHit();
       }
     }
