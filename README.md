@@ -8,13 +8,13 @@ Play at [playbutterflyfx.com/qix3d](https://playbutterflyfx.com/qix3d/).
 
 Start from a highlighted corner on the arena boundary or an exposed corner of a completed cube. Hold the left mouse button or touch and drag to size a cube or rectangular box. The draft is a wireframe in your color. Release to claim it and fill the completed cube.
 
-Two Qix move independently through the unclaimed volume. If one touches the live wireframe, it breaks and the active player loses a life. A successful cube becomes permanent safe territory. Qix bounce off completed cubes, cannot reclaim them, and have less open space to cross. New cubes cannot overlap claimed space. If the pointer reaches a blocked area during a draw, the game holds the last valid open shape for you to seal.
+Round 1 begins with one oversized Qix and two Sparx. Round 2 adds a second Qix. Each later round adds one Qix up to six and one Sparx every two rounds up to six. Both hazards move 6% faster each round. Sparx patrol the arena perimeter and can catch the active corner during a draw. A Qix touching the live wireframe breaks the draft and costs a life. Use permanent cubes to split the Qix or trap them in smaller open pockets while claiming as much territory as possible. New cubes cannot overlap claimed space. If a draw reaches a blocked area, the game holds the last valid open shape for you to seal.
 
-Each sealed cube adds one cube point and points for the share of the arena it claims. The scoreboard shows total points and claimed territory. Each player has three lives. Claiming 75% of the arena clears the board.
+Each sealed cube scores one cube point plus points for its share of the arena, multiplied by the current round bonus. The bonus rises by 25% each round. Qix and Sparx grow faster, and additional hazards join in later rounds. The scoreboard shows points and claimed territory. Each player has three lives. Claiming 75% clears the board.
 
 ## Modes
 
-- **Solo:** one human player. Claim 75% of the arena or continue until all three lives are gone.
+- **Solo:** one human player. Each successful cube advances the round. Claim 75% of the arena or continue until all three lives are gone.
 - **Local multiplayer:** 2–4 humans take turns on the same device. There are no bots and no online matchmaking. Choose 3, 5, or 10 rounds, or play survival. The highest score wins when the match ends.
 
 Each turn lasts 30 seconds. Passing or timing out cancels an unfinished draft without costing a life.

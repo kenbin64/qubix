@@ -56,6 +56,7 @@ let pointer = new THREE.Vector2();
 let cellCoords = [];
 let owners = new Int8Array(GRID * GRID * GRID).fill(-1);
 let qix = [];
+let sparx = [];
 let solidVolumes = [];
 let players = [];
 let currentPlayerIndex = 0;
@@ -63,6 +64,8 @@ let playerCount = 1;
 let gameMode = "solo";
 let roundNumber = 1;
 let roundLimit = 5;
+let activeQixCount = 0;
+let activeSparxCount = 0;
 let actedThisRound = new Set();
 let boxSize = { x: MIN_BOX_AXIS, y: MIN_BOX_AXIS, z: MIN_BOX_AXIS };
 let anchor = { x: 0, y: 0, z: 0 };
@@ -147,6 +150,7 @@ function setupRenderer() {
   createGridCorners();
   createSelection();
   createQix();
+  createSparx();
   addStars();
   raycaster = new THREE.Raycaster();
   window.addEventListener("resize", resizeRenderer);
@@ -324,6 +328,7 @@ function configureArenaForPlayers(count) {
   createStage();
   createBoard();
   createGridCorners();
+  createSparx();
   updateCameraPosition();
   updateSelection();
 }
@@ -426,6 +431,10 @@ function updateQixAudio(time) {
   const audible = gameStarted && !gameFinished;
   qix.forEach(function (hazard) {
     if (!hazard.sound) return;
+    if (!hazard.active) {
+      hazard.sound.gain.gain.setTargetAtTime(0, now, 0.09);
+      return;
+    }
     const spec = hazard.audioSpec;
     const pulseRate = spec.pulse + hazard.tension * 2.5;
     const pulse = 0.62 + 0.38 * (0.5 + 0.5 * Math.sin(time * pulseRate + hazard.phase));
@@ -449,13 +458,18 @@ function updateHazardTension(hazard, delta) {
 function createQix() {
   const definitions = [
     { color: 0x75e7ff, position: new THREE.Vector3(-2.65, 1.25, -2.35), velocity: new THREE.Vector3(0.74, -0.48, 0.56) },
-    { color: 0xff9e72, position: new THREE.Vector3(2.7, -1.8, 2.45), velocity: new THREE.Vector3(-0.68, 0.58, -0.71) }
+    { color: 0xff9e72, position: new THREE.Vector3(2.7, -1.8, 2.45), velocity: new THREE.Vector3(-0.68, 0.58, -0.71) },
+    { color: 0xffd35d, position: new THREE.Vector3(-1.85, -2.15, 2.2), velocity: new THREE.Vector3(0.62, 0.78, -0.54) },
+    { color: 0xb595ff, position: new THREE.Vector3(2.25, 2.1, -1.9), velocity: new THREE.Vector3(-0.71, -0.62, 0.66) },
+    { color: 0xff739e, position: new THREE.Vector3(-2.15, 2.2, 1.8), velocity: new THREE.Vector3(0.77, -0.58, -0.64) },
+    { color: 0x94f58a, position: new THREE.Vector3(1.95, -2.2, -2.1), velocity: new THREE.Vector3(-0.59, 0.71, 0.75) }
   ];
   const spawnScale = GRID / 7 * 0.58;
   definitions.forEach(function (definition) { definition.position.multiplyScalar(spawnScale); });
   qix = definitions.map(function (definition, i) {
     const core = new THREE.Group();
     core.position.copy(definition.position);
+    core.visible = false;
     const baseVertices = [
       [-0.78, -0.19, 0.08], [0.73, 0.35, -0.1],
       [-0.66, 0.46, -0.12], [0.71, -0.42, 0.16],
@@ -506,11 +520,16 @@ function createQix() {
     const trailMaterial = new THREE.LineBasicMaterial({ color: definition.color, toneMapped: false, transparent: true, opacity: 0.38, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false });
     const trail = new THREE.Line(new THREE.BufferGeometry(), trailMaterial);
     trail.renderOrder = 8;
+    trail.visible = false;
     scene.add(trail);
     const speed = 1.15 + i * 0.18;
     const initialDirection = definition.velocity.clone().normalize();
     return {
       core: core,
+      active: false,
+      spawnPosition: definition.position.clone(),
+      baseDirection: initialDirection.clone(),
+      baseSpeed: speed,
       form: form,
       formGeometry: formGeometry,
       baseVertices: baseVertices,
@@ -533,6 +552,96 @@ function createQix() {
       spark: spark,
       phase: i * 1.13
     };
+  });
+}
+
+function createSparx() {
+  sparx.forEach(function (enemy) {
+    scene.remove(enemy.mesh);
+    enemy.mesh.traverse(function (object) {
+      if (object.geometry) object.geometry.dispose();
+      if (object.material) object.material.dispose();
+    });
+  });
+  const half = GRID / 2;
+  const routes = [
+    [new THREE.Vector3(-half, -half, -half), new THREE.Vector3(half, -half, -half), new THREE.Vector3(half, half, -half), new THREE.Vector3(-half, half, -half)],
+    [new THREE.Vector3(-half, -half, half), new THREE.Vector3(half, -half, half), new THREE.Vector3(half, half, half), new THREE.Vector3(-half, half, half)],
+    [new THREE.Vector3(-half, -half, -half), new THREE.Vector3(-half, half, -half), new THREE.Vector3(-half, half, half), new THREE.Vector3(-half, -half, half)],
+    [new THREE.Vector3(half, -half, -half), new THREE.Vector3(half, half, -half), new THREE.Vector3(half, half, half), new THREE.Vector3(half, -half, half)],
+    [new THREE.Vector3(-half, -half, -half), new THREE.Vector3(half, -half, -half), new THREE.Vector3(half, -half, half), new THREE.Vector3(-half, -half, half)],
+    [new THREE.Vector3(-half, half, -half), new THREE.Vector3(half, half, -half), new THREE.Vector3(half, half, half), new THREE.Vector3(-half, half, half)]
+  ];
+  const colors = [0xffa24b, 0xff5a65, 0xffd35d, 0xff7b4b, 0xf3a843, 0xff647b];
+  sparx = routes.map(function (route, index) {
+    const mesh = new THREE.Group();
+    const core = new THREE.Mesh(
+      new THREE.IcosahedronGeometry(0.105, 1),
+      new THREE.MeshBasicMaterial({ color: colors[index], toneMapped: false })
+    );
+    const ring = new THREE.Mesh(
+      new THREE.TorusGeometry(0.16, 0.025, 7, 18),
+      new THREE.MeshBasicMaterial({ color: 0xffd68b, toneMapped: false, transparent: true, opacity: 0.8 })
+    );
+    mesh.add(core, ring);
+    mesh.userData.ring = ring;
+    mesh.renderOrder = 12;
+    mesh.visible = false;
+    scene.add(mesh);
+    return { mesh: mesh, route: route, phase: index * GRID * 0.7, baseSpeed: 1.25 + index * 0.1 };
+  });
+}
+
+function roundSpeedMultiplier() {
+  return 1 + Math.max(0, roundNumber - 1) * 0.06;
+}
+
+function roundPointMultiplier() {
+  return 1 + Math.max(0, roundNumber - 1) * 0.25;
+}
+
+function applyRoundDifficulty() {
+  activeQixCount = Math.min(qix.length, Math.max(1, roundNumber));
+  activeSparxCount = Math.min(sparx.length, 2 + Math.floor(Math.max(0, roundNumber - 1) / 2));
+  const speedMultiplier = roundSpeedMultiplier();
+
+  qix.forEach(function (hazard, index) {
+    hazard.active = index < activeQixCount;
+    hazard.core.visible = hazard.active;
+    hazard.trail.visible = hazard.active;
+    const size = roundNumber === 1 && index === 0 ? 1.35 : 1;
+    hazard.core.scale.setScalar(size);
+    hazard.speed = hazard.baseSpeed * speedMultiplier;
+    const direction = hazard.velocity.lengthSq() > 0.000001 ? hazard.velocity.clone().normalize() : hazard.baseDirection;
+    hazard.velocity.copy(direction).multiplyScalar(hazard.speed);
+    hazard.collisionRadius = 0.12 * size;
+    hazard.solidRadius = 0.9 * size;
+    hazard.fieldRadius = 0.9 * size;
+  });
+
+  sparx.forEach(function (enemy, index) {
+    enemy.mesh.visible = gameStarted && !gameFinished && index < activeSparxCount;
+  });
+}
+
+function roundHazardSummary() {
+  return activeQixCount + " Qix and " + activeSparxCount + " Sparx are active";
+}
+
+function resetQixForNewRun() {
+  const time = performance.now() / 1000;
+  qix.forEach(function (hazard) {
+    hazard.core.position.copy(hazard.spawnPosition);
+    hazard.core.rotation.set(0, 0, 0);
+    hazard.velocity.copy(hazard.baseDirection).multiplyScalar(hazard.baseSpeed);
+    hazard.wanderDirection.copy(hazard.baseDirection);
+    hazard.nextWanderAt = 0;
+    hazard.tension = 0;
+    hazard.lastTrailAt = time;
+    hazard.trailPoints = [hazard.spawnPosition.clone()];
+    hazard.trail.geometry.dispose();
+    hazard.trail.geometry = new THREE.BufferGeometry().setFromPoints(hazard.trailPoints);
+    updateQixForm(hazard, time);
   });
 }
 
@@ -578,10 +687,10 @@ function addStars() {
 }
 
 function updateQix(delta, time) {
-  const speedBoost = playerCount > 1 ? Math.min(0.4, (roundNumber - 1) * 0.045) : 0;
   qix.forEach(function (hazard) {
+    if (!hazard.active) return;
     const position = hazard.core.position;
-    const movementSpeed = hazard.speed * (1 + speedBoost);
+    const movementSpeed = hazard.speed;
     if (time >= hazard.nextWanderAt) {
       const randomDirection = new THREE.Vector3(
         Math.random() * 2 - 1,
@@ -618,6 +727,31 @@ function updateQix(delta, time) {
     }
   });
   updateQixAudio(time);
+}
+
+function updateSparx(time) {
+  const speedMultiplier = roundSpeedMultiplier();
+  sparx.forEach(function (enemy, index) {
+    const active = gameStarted && !gameFinished && index < activeSparxCount;
+    enemy.mesh.visible = active;
+    if (!active) return;
+
+    const route = enemy.route;
+    const loopLength = GRID * route.length;
+    const travel = ((time * enemy.baseSpeed * speedMultiplier + enemy.phase) % loopLength + loopLength) % loopLength;
+    const segment = Math.floor(travel / GRID);
+    const progress = (travel - segment * GRID) / GRID;
+    enemy.mesh.position.copy(route[segment]).lerp(route[(segment + 1) % route.length], progress);
+    enemy.mesh.rotation.z = time * 2.4;
+    enemy.mesh.userData.ring.rotation.x = Math.sin(time * 3 + enemy.phase) * 0.48;
+    enemy.mesh.userData.ring.rotation.y = time * 1.8;
+
+    const markerCorner = capture ? capture.startCorner : pointerDown && pointerDown.mode === "draw" ? pointerDown.startCorner : null;
+    if (markerCorner && pointerDown && pointerDown.mode === "draw" && !pointerDown.failed) {
+      const marker = worldCorner(markerCorner);
+      if (enemy.mesh.position.distanceTo(marker) <= 0.34) takeQixHit("sparx");
+    }
+  });
 }
 
 function bounceOffSolidVolumes(hazard) {
@@ -764,7 +898,7 @@ function hazardTouchesDraft(hazard, bounds) {
 }
 
 function qixTouchesDraft(bounds) {
-  return qix.some(function (hazard) { return hazardTouchesDraft(hazard, bounds); });
+  return qix.some(function (hazard) { return hazard.active && hazardTouchesDraft(hazard, bounds); });
 }
 
 function countUnclaimedCells(boxAnchor, dimensions) {
@@ -918,12 +1052,16 @@ function finishCapture() {
   player.claimedCells += newlyClaimed;
   player.boxes += 1;
   const territoryPoints = newlyClaimed / owners.length * 100;
+  const roundMultiplier = roundPointMultiplier();
+  const earnedPoints = (territoryPoints + 1) * roundMultiplier;
+  const earnedPointTenths = Math.round(earnedPoints * 10);
+  player.pointsTenths += earnedPointTenths;
   refreshCellColors();
   cancelCapture();
   updateScoreboard();
   showMessage(
     player.name + " sealed a permanent cube and claimed " + (newlyClaimed / completed.indices.length * 100).toFixed(0) + "% of it. +" +
-    territoryPoints.toFixed(1) + " territory points and +1 cube point.",
+    (earnedPointTenths / 10).toFixed(1) + " points at ×" + roundMultiplier.toFixed(2) + " round bonus.",
     false
   );
   if (player.claimedCells / owners.length >= 0.75) {
@@ -933,15 +1071,19 @@ function finishCapture() {
   if (playerCount > 1) {
     endTurn("capture");
   } else {
+    roundNumber += 1;
+    applyRoundDifficulty();
     resetTurnClock();
+    updateRoundLabel();
+    showMessage("Round " + roundNumber + ": " + roundHazardSummary() + ". Hazards are faster and territory pays more.", false);
   }
 }
 
 function playerPointTotal(player) {
-  return player.boxes + player.claimedCells / owners.length * 100;
+  return player.pointsTenths / 10;
 }
 
-function takeQixHit() {
+function takeQixHit(collisionType) {
   if (!capture || gameFinished) return;
   const player = currentPlayer();
   if (pointerDown && pointerDown.mode === "draw") pointerDown.failed = true;
@@ -950,7 +1092,10 @@ function takeQixHit() {
   if (player.lives === 0) player.alive = false;
   refreshCellColors();
   updateScoreboard();
-  showMessage("A Qix touched the live cube draft. Draft lost, no points. Life lost: " + player.lives + " left.", true);
+  const collision = collisionType === "sparx"
+    ? "A Sparx caught the active corner"
+    : "A Qix touched the live cube draft";
+  showMessage(collision + ". Draft lost, no points. Life lost: " + player.lives + " left.", true);
   if (playerCount === 1) {
     if (player.lives === 0) endMatch("All three lives are gone. Your run is over.");
     else resetTurnClock();
@@ -984,6 +1129,7 @@ function endTurn(reason) {
     }
     actedThisRound.clear();
     roundNumber += 1;
+    applyRoundDifficulty();
   }
   let next = currentPlayerIndex;
   for (let step = 0; step < players.length; step += 1) {
@@ -996,10 +1142,10 @@ function endTurn(reason) {
   updateRoundLabel();
   updateSelection();
   let turnMessage = "Turn passed.";
-  if (reason === "hit") turnMessage = "A Qix hit ended the turn.";
+  if (reason === "hit") turnMessage = "A hazard hit ended the turn.";
   if (reason === "capture") turnMessage = "Box sealed.";
   if (reason === "timeout") turnMessage = "Time expired.";
-  showMessage(turnMessage + " " + currentPlayer().name + " is up for round " + roundNumber + ".", false);
+  showMessage(turnMessage + " " + currentPlayer().name + " is up for round " + roundNumber + ". " + roundHazardSummary() + ".", false);
 }
 
 function passTurn(fromTimer) {
@@ -1024,7 +1170,7 @@ function renderMatchResults() {
   const winners = players.filter(function (player) { return playerPointTotal(player) === highest; });
   const winnerNames = winners.map(function (player) { return player.name; });
   resultTitle.textContent = winnerNames.length === 1 ? winnerNames[0] + " wins!" : "It's a tie!";
-  resultDescription.textContent = reason + " Points combine each player's percentage of claimed volume with one point per successful box. The highest score wins, even if that player was eliminated earlier.";
+  resultDescription.textContent = reason + " Points include claimed territory and cube seals, multiplied by the round bonus. The bonus grows each round. The highest score wins, even if that player was eliminated earlier.";
   document.querySelector("#result-eyebrow").textContent = playerCount === 1 ? "RUN COMPLETE" : "MATCH COMPLETE · ROUND " + roundNumber;
   finalScores.replaceChildren();
   players.slice().sort(function (a, b) { return playerPointTotal(b) - playerPointTotal(a); }).forEach(function (player) {
@@ -1058,7 +1204,7 @@ function endMatch(reason) {
   gameStarted = false;
   matchEndReason = reason;
   cancelCapture();
-  if (!solidVolumes.some(function (volume) { return volume.zapStarted; })) renderMatchResults();
+  renderMatchResults();
 }
 
 function updateScoreboard() {
@@ -1096,7 +1242,7 @@ function updateClockLabel() {
 
 function updateRoundLabel() {
   if (playerCount === 1) {
-    roundLabel.textContent = "SOLO RUN";
+    roundLabel.textContent = "ROUND " + roundNumber + " · SOLO";
   } else if (roundLimit === 0) {
     roundLabel.textContent = "ROUND " + roundNumber + " · SURVIVAL";
   } else {
@@ -1437,8 +1583,8 @@ function renderNameInputs() {
   roundSetting.hidden = gameMode !== "multiplayer";
   rosterLabel.textContent = gameMode === "solo" ? "Your callsign" : count + " human players · choose names";
   setupRules.textContent = gameMode === "solo"
-    ? "Solo run · 3 lives · claim 75% to clear the arena"
-    : "Local hot-seat · no bots · 3 lives each · highest score wins";
+    ? "Solo run · 3 lives · survive harder rounds for bigger bonuses"
+    : "Local hot-seat · no bots · rising hazards and score bonuses each round";
   startButton.textContent = gameMode === "solo" ? "Start solo run" : "Start " + count + "-player match";
   nameFields.classList.toggle("solo-roster", gameMode === "solo");
   nameFields.replaceChildren();
@@ -1485,6 +1631,7 @@ function startGame() {
     return {
       id: index,
       name: input.value.trim() || "Player " + (index + 1),
+      pointsTenths: 0,
       claimedCells: 0,
       boxes: 0,
       lives: 3,
@@ -1495,6 +1642,8 @@ function startGame() {
   gameFinished = false;
   matchEndReason = "";
   gameStarted = true;
+  resetQixForNewRun();
+  applyRoundDifficulty();
   startQixAudio();
   turnRemaining = TURN_SECONDS;
   welcomeOverlay.hidden = true;
@@ -1504,7 +1653,7 @@ function startGame() {
   updateScoreboard();
   updateRoundLabel();
   updateClockLabel();
-  showMessage("Start at an outer grid corner or an open committed-cube corner. Drag to size a visible draft and release to seal it.", false);
+  showMessage("Round 1: one large Qix and two Sparx. Separate or trap the Qix with permanent cubes and claim territory.", false);
 }
 
 function animate(timestamp) {
@@ -1512,6 +1661,7 @@ function animate(timestamp) {
   const delta = lastFrame ? Math.min(0.05, (timestamp - lastFrame) / 1000) : 0;
   lastFrame = timestamp;
   updateQix(delta, time);
+  updateSparx(time);
   if (gameStarted && !gameFinished) {
     turnRemaining -= delta;
     if (turnRemaining <= 0) {

@@ -41,8 +41,8 @@
       <button class="close-help" id="close-help" type="button" aria-label="Close rules">×</button>
       <h2>How Qubix plays</h2>
       <p>Play solo or with 2–4 human players taking turns on the same device. There are no bots. The arena grows with the multiplayer group. Start at a highlighted corner on the outer grid or at an open corner of a committed cube. Hold left click or touch, drag to size a cube or rectangular box, then release to seal it. The active draft is a wireframe in your color; it fills in only after you claim it. Cubes may touch face to face, but cannot overlap.</p>
-      <p>Two Qix roam freely through open space. Touching a live wireframe breaks the draft and costs the active player a life. A sealed cube becomes permanent safe territory: the Qix bounce off it, cannot reopen it, and have less room to roam. When a draft reaches claimed territory, it holds its last valid open shape so you can release and seal it.</p>
-      <p>Each successful cube adds one cube point plus points for the territory it claims. The scoreboard shows points and territory percentage. In multiplayer, the highest score wins even if eliminated earlier. Solo ends when you claim 75% of the arena or lose all three lives. Passing or the 30-second clock cancels an unfinished attempt without a life loss.</p>
+      <p>Round 1 begins with one oversized Qix and two Sparx. Round 2 adds a second Qix. Each later round adds another Qix up to six and another Sparx every two rounds up to six. Both hazards move 6% faster each round. Sparx patrol the arena perimeter and can catch you at the active corner during a draw. Qix touching the live wireframe breaks your draft. Seal cubes to separate the Qix or trap them in smaller open pockets while claiming as much territory as you can.</p>
+      <p>Claimed cubes fill in permanently, block Qix movement, and shrink their open space. Each cube scores for its claimed percentage plus a cube point; both are multiplied by a round bonus that rises by 25% each round. Solo rounds advance after each successful cube. Multiplayer advances after every active player has taken a turn. Claim 75% to clear the arena. Passing or the 30-second clock cancels an unfinished attempt without a life loss.</p>
       <p class="key-help">Draw: hold and drag from a glowing corner, then release · Cancel: Esc · Pass: P · Orbit: drag away from a corner · Zoom: wheel</p>
     </aside>
 
@@ -52,11 +52,11 @@
         <div class="welcome-copy">
           <p class="eyebrow">Mission lobby · 1–4 human players</p>
           <h1 id="welcome-title">QUBIX <span class="lobby-word">LOBBY</span></h1>
-          <p class="welcome-description">Carve out a 3D territory one cube at a time. Dodge two roaming Qix, seal each live draft, and turn your claimed cubes into permanent walls that shrink their world.</p>
+          <p class="welcome-description">Start with one oversized Qix and two perimeter Sparx. Seal permanent cubes to split the Qix, trap them in shrinking pockets, and claim a bigger share of the 3D arena for larger round bonuses.</p>
           <div class="mode-picker" role="group" aria-label="Choose a play mode">
             <button class="mode-card is-selected" type="button" data-game-mode="solo" aria-pressed="true">
               <strong>Solo run</strong>
-              <small>1 human · claim 75% or survive three lives</small>
+              <small>1 human · escalating rounds · 3 lives</small>
             </button>
             <button class="mode-card" type="button" data-game-mode="multiplayer" aria-pressed="false">
               <strong>Local multiplayer</strong>
@@ -83,7 +83,7 @@
           </div>
           <p class="roster-label" id="roster-label">Your callsign</p>
           <div class="name-fields" id="name-fields"></div>
-          <p class="setup-rules" id="setup-rules">Solo Qix run · 3 lives · claim 75% to clear the arena</p>
+          <p class="setup-rules" id="setup-rules">Solo Qix run · round 1 starts with one large Qix and two Sparx</p>
           <button class="primary-button start-button" id="start-button" type="button">Start solo run</button>
           <a class="lobby-home-link" href="../">Back to all games</a>
         </div>
